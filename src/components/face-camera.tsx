@@ -13,6 +13,7 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
     let lastDetectionAt = 0;
     let smooth: [number, number] = [0, 0];
     let center: [number, number] | null = null;
+    const dead=(v:number)=>Math.sign(v)*Math.max(0,Math.abs(v)-.12)/.88;
     const start = async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640, height: 360 }, audio: false });
@@ -37,7 +38,7 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
         }
         if (!active) { landmarker.close(); return; }
         setStatus("live");
-        setMessage("Déplacez doucement votre tête pour orienter le regard.");
+        setMessage("Position neutre : arrêt. Penche-toi vers la caméra pour avancer, éloigne-toi pour reculer, incline la tête pour tourner.");
         const track = () => {
           const video = videoRef.current;
           if (!active) return;
@@ -51,15 +52,19 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
               onMove(null); setStatus("error"); setMessage("Suivi indisponible. Tu peux toujours glisser pour naviguer."); return;
             }
             const nose = result.faceLandmarks?.[0]?.[1];
-            if (nose) {
-              center ??= [nose.x, nose.y];
+            const left=result.faceLandmarks?.[0]?.[33], right=result.faceLandmarks?.[0]?.[263];
+            if (nose && left && right) {
+              const width=Math.hypot(right.x-left.x,(right.y-left.y)*video.videoHeight/video.videoWidth);
+              const roll=Math.atan2((right.y-left.y)*video.videoHeight/video.videoWidth,right.x-left.x);
+              center ??= [roll,Math.max(width,.001)];
               const target: [number, number] = [
-                MathUtils.clamp((center[0] - nose.x) * 3.2, -1, 1),
-                MathUtils.clamp((center[1] - nose.y) * 3, -1, 1),
+                dead(MathUtils.clamp((roll-center[0])*3,-1,1)),
+                dead(MathUtils.clamp((width/center[1]-1)*4,-1,1)),
               ];
               smooth = [smooth[0] + (target[0] - smooth[0]) * .13, smooth[1] + (target[1] - smooth[1]) * .13];
               onMove(smooth);
             } else {
+              smooth=[0,0];
               onMove(null);
             }
           }
