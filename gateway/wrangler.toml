@@ -1,0 +1,6 @@
+name = "sub-rosa-gateway"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+# Bind the dedicated D1 database as DB after provisioning.
+# Set EA_KEYS with wrangler secret put EA_KEYS.
+# Never reuse Blacklace Island's database.
