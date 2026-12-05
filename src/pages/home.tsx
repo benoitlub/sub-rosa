@@ -3,7 +3,7 @@ import {Line,OrbitControls,Stars} from "@react-three/drei";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
 import type {ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent, ReactNode} from "react";
 import * as T from "three";
-import {Aperture,Camera,Focus,Orbit,Plus,Users,X} from "lucide-react";
+import {Aperture,Focus,Orbit,Plus,Users,X} from "lucide-react";
 import {apply,AUTHOR_NAMES,exportCreation,importCreation,initialSpace,MAX_FILE,MEMBERS,MIME,neighborhood,project,readCreation,replay,unproject,validPosition} from "@/lib/sherlock-space";
 import type {Author,Creation,Event,Group,Member,Shape,Space,Vec3,Vec4} from "@/lib/sherlock-space";
 import {events,record} from "@/lib/space-store";
@@ -235,7 +235,7 @@ export default function Home(){
  const [angle,setAngle]=useState(0),[slice,setSlice]=useState(0),[layers,setLayers]=useState(false);
  const [travel,setTravel]=useState(0);
  useEffect(()=>{const stop=()=>setTravel(0);window.addEventListener('blur',stop);document.addEventListener('visibilitychange',stop);return()=>{window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',stop);};},[]);
- const [faceOn,setFaceOn]=useState(false),[face,setFace]=useState<[number,number,number]|null>(null);
+ const [faceOn,setFaceOn]=useState(()=>{try{return localStorage.getItem('sub-rosa-face-enabled')!=='off';}catch{return true;}}),[face,setFace]=useState<[number,number,number]|null>(null);
  const [jump,setJump]=useState<Jump|null>(null),[aim,setAim]=useState<Aim|null>(null);
  const [distance,setDistance]=useState(5),[shift,setShift]=useState<Vec3>(emptyShift),[exact,setExact]=useState(false),[coords,setCoords]=useState<string[]>([]);
  const [composer,setComposer]=useState<Vec4|null>(null),[gatherAt,setGatherAt]=useState<Vec4|null>(null),[members,setMembers]=useState<Member[]>([]);
@@ -246,6 +246,7 @@ export default function Home(){
  const bindLabel=(id:string,node:HTMLButtonElement|null)=>{if(node)labels.current.set(id,node);else labels.current.delete(id);};
  const selected=space.items.find(item=>item.id===selection),chosenGroup=space.groups.find(g=>g.id===groupSelection);
  const updateCursor=useCallback((p:Vec3)=>{cursor.current=p;},[]);
+ useEffect(()=>{try{localStorage.setItem('sub-rosa-face-enabled',faceOn?'on':'off');}catch{}},[faceOn]);
  const onFace=useCallback((p:[number,number,number]|null)=>setFace(p),[]);
  useEffect(()=>{
   let running=true;events().then(list=>{if(running){live.current=replay(list);setSpace(live.current);setReady(true);}}).catch(()=>{
@@ -328,13 +329,13 @@ export default function Home(){
    <button className="primary" disabled={!ready||!!aim} onClick={()=>enterAim("creation")}><Plus size={19}/> <span>Déposer</span></button>
    <button className="icon" disabled={!ready||!!aim} title="Constellation" aria-label="Former une constellation" onClick={()=>enterAim("group")}><Users size={20}/></button>
    <button className="icon" disabled={!!aim} title="Voisinages 4D" aria-label="Voisinages 4D" aria-pressed={layers} onClick={()=>setLayers(!layers)}><Orbit size={20}/></button>
-   <button className="icon" title="Suivi du visage" aria-label="Suivi du visage" aria-pressed={faceOn} onClick={()=>{setFaceOn(!faceOn);setFace(null);}}><Camera size={19}/></button>
+
    <button className="icon" disabled={!!aim} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>setLibrary(true)}><Focus size={20}/></button>
   </nav>
   <div style={{position:"fixed",right:16,bottom:100,zIndex:20,display:"flex",flexDirection:"column",gap:8}}>
    {([1,-1] as const).map(dir=><button key={dir} className="icon" style={{touchAction:"none"}} aria-label={dir===1?"Avancer (maintenir)":"Reculer (maintenir)"} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setTravel(dir);}} onPointerUp={()=>setTravel(0)} onPointerCancel={()=>setTravel(0)} onLostPointerCapture={()=>setTravel(0)} onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();setTravel(dir);}}} onKeyUp={()=>setTravel(0)} onBlur={()=>setTravel(0)}>{dir===1?"↑":"↓"}</button>)}
   </div>
-  {faceOn&&<Suspense fallback={<p className="toast">Chargement de la caméra locale…</p>}><FaceCamera onMove={onFace} onClose={()=>{setFaceOn(false);setFace(null);}}/></Suspense>}
+  {faceOn&&<Suspense fallback={null}><FaceCamera onMove={onFace}/></Suspense>}
   <p className="toast" role="status">{status||(!ready?"Ouverture de la mémoire locale…":"")}</p>
   {composer&&<Composer at={composer} onClose={()=>setComposer(null)} onMake={item=>{if(commit({type:"place",item})){if(Math.abs(project(item.at,angle)[3]-slice)>1)locate(item);setComposer(null);setStatus(local?"Création déposée.":"Création déposée pour cette session.");}}}/>}
   {gatherAt&&<Modal title="Une constellation, pour un moment" onClose={()=>setGatherAt(null)}>
@@ -362,7 +363,8 @@ export default function Home(){
   {help&&<Modal title="Habiter le volume" onClose={()=>setHelp(false)}>
    <p>Glisse pour tourner, fais un geste à deux doigts ou utilise la molette pour approcher. Deux doigts ou le clic droit permettent de déplacer le centre de la vue. Au clavier : flèches ou ZQSD ; espace pour monter.</p>
    <p>Pour déposer, vise le losange puis ajuste la profondeur. Avec « Coordonnées », tu peux viser un point précis en X, Y, Z et W. Le bouton orbital ouvre les voisinages en 4D.</p>
-   <p>La caméra du visage est facultative. Le suivi se fait ici, sans enregistrer ni envoyer d’images. Les créations et constellations sont mémorisées dans ce navigateur. Les neuf EA sont représentés, pas connectés.</p>
+   <label><input type="checkbox" checked={faceOn} onChange={e=>{setFaceOn(e.target.checked);setFace(null);}}/> Suivi facial automatique</label>
+   <p>La caméra du visage est facultative. Le navigateur peut demander une autorisation à chaque visite. En cas de refus, autorise la caméra dans les paramètres du site puis désactive et réactive ce réglage. Le suivi se fait ici, sans enregistrer ni envoyer d’images. Les créations et constellations sont mémorisées dans ce navigateur. Les neuf EA sont représentés, pas connectés.</p>
   </Modal>}
  </main>;
 }
