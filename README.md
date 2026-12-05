@@ -75,3 +75,18 @@ dans `src/lib/`, les ressources MediaPipe locales dans `public/` et la
 compilation autonome dans `dist/`. Le modèle et le WASM sont volontairement
 présents dans les deux dossiers pour pouvoir reconstruire ou essayer sans
 préparation. Ne pas diffuser le club au-delà de l’audience souhaitée.
+
+## Publication GitHub Pages
+
+Le code source, les ressources MediaPipe et la version compilée ont été importés sur la branche `main`. Les vérifications GitHub Actions ont réussi : typecheck, 6 tests, build Vite.
+
+**Attention : le site GitHub Pages doit encore être activé une première fois par le propriétaire du dépôt.** L'activation automatique via `GITHUB_TOKEN` est refusée par GitHub avec `Resource not accessible by integration`.
+
+1. Ouvrir **Settings → Pages** du dépôt.
+2. Sous **Build and deployment**, sélectionner **GitHub Actions** comme source.
+3. Ouvrir **Actions → Deploy SUB ROSA to GitHub Pages → Run workflow**.
+4. Consulter l'URL de déploiement uniquement lorsque le workflow a réussi.
+
+Le dépôt est actuellement privé. Sur GitHub Free, GitHub Pages exige généralement un dépôt public ; un autre forfait peut permettre Pages sur un dépôt privé. Un site Pages personnel reste normalement accessible au public, même si son dépôt source est privé. Ne jamais déposer de secrets ni de données personnelles dans les fichiers statiques.
+
+La version actuelle est un atelier *local* : les créations sont stockées dans l'IndexedDB du navigateur. Les signatures des Esprits auxiliaires ne signifient pas que ceux-ci sont connectés.
