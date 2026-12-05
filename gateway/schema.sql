@@ -1,1 +1,3 @@
 CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, created INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS refuges (owner TEXT PRIMARY KEY, payload TEXT NOT NULL, access TEXT NOT NULL CHECK(access IN ('open','invitation','closed')));
