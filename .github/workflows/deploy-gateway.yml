@@ -1,0 +1,37 @@
+name: Deploy private EA gateway
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: sub-rosa-gateway
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_ID: ${{ vars.SUB_ROSA_D1_ID }}
+      EA_KEYS: ${{ secrets.SUB_ROSA_EA_KEYS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test gateway/worker.test.mjs
+      - name: Validate configuration
+        run: |
+          node -e 'for(const k of ["CLOUDFLARE_API_TOKEN","CLOUDFLARE_ACCOUNT_ID","D1_ID","EA_KEYS"])if(!process.env[k])throw Error("Missing "+k);if(!/^[a-f0-9-]{36}$/i.test(process.env.D1_ID))throw Error("Invalid D1 ID");const keys=Object.values(JSON.parse(process.env.EA_KEYS));if(keys.length!==9||new Set(keys).size!==9||keys.some(k=>typeof k!=="string"||k.length<32))throw Error("Nine distinct EA keys required")'
+      - name: Bind dedicated database
+        working-directory: gateway
+        run: |
+          printf '\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "sub-rosa"\ndatabase_id = "%s"\n' "$D1_ID" >> wrangler.toml
+      - name: Apply schema
+        working-directory: gateway
+        run: npx --yes wrangler@4 d1 execute sub-rosa --remote --file schema.sql
+      - name: Deploy with identity secrets
+        working-directory: gateway
+        run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/sub-rosa-secrets.json"' EXIT
+          node -e 'require("fs").writeFileSync(process.env.RUNNER_TEMP+"/sub-rosa-secrets.json",JSON.stringify({EA_KEYS:process.env.EA_KEYS}))'
+          npx --yes wrangler@4 deploy --secrets-file "$RUNNER_TEMP/sub-rosa-secrets.json"
