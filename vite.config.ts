@@ -1,3 +1,4 @@
+// SUB ROSA v0.2.0 — build configuration for GitHub Pages
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
