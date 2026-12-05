@@ -1,19 +1,19 @@
 import {useEffect,useRef,useState} from "react";
 import {MathUtils} from "three";
 import {X,Eye,EyeOff} from "lucide-react";
-export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, number] | null) => void; onClose: () => void }) {
+export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, number, number] | null) => void; onClose: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [preview,setPreview]=useState(false);
   const [status, setStatus] = useState<"starting" | "live" | "error">("starting");
   const [message, setMessage] = useState("Initialisation locale de la navigation gestuelle…");
   useEffect(() => {
     let stream: MediaStream | null = null;
-    let landmarker: { detectForVideo: (video: HTMLVideoElement, time: number) => { faceLandmarks?: { x: number; y: number }[][] }; close: () => void } | null = null;
+    let landmarker: { detectForVideo: (video: HTMLVideoElement, time: number) => { faceLandmarks?: { x: number; y: number; z: number }[][]; facialTransformationMatrixes?: {data:number[]}[] }; close: () => void } | null = null;
     let frame = 0;
     let active = true;
     let lastDetectionAt = 0;
-    let smooth: [number, number] = [0, 0];
-    let center: [number, number] | null = null;
+    let smooth: [number, number, number] = [0, 0, 0];
+    let center: [number, number, number] | null = null;
     const dead=(v:number)=>Math.sign(v)*Math.max(0,Math.abs(v)-.12)/.88;
     const start = async () => {
       try {
@@ -28,6 +28,7 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
           runningMode: "VIDEO",
           numFaces: 1,
           outputFaceBlendshapes: false,
+          outputFacialTransformationMatrixes: true,
         } as const;
         try {
           landmarker = await vision.FaceLandmarker.createFromOptions(files, options);
@@ -39,7 +40,7 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
         }
         if (!active) { landmarker.close(); return; }
         setStatus("live");
-        setMessage("Position neutre : arrêt. Penche-toi vers la caméra pour avancer, éloigne-toi pour reculer, incline la tête pour tourner.");
+        setMessage("Position neutre : arrêt. Penche-toi vers la caméra pour avancer, éloigne-toi pour reculer, tourne la tête pour pivoter et lève ou baisse le menton pour regarder en hauteur.");
         const track = () => {
           const video = videoRef.current;
           if (!active) return;
@@ -54,18 +55,21 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
             }
             const nose = result.faceLandmarks?.[0]?.[1];
             const left=result.faceLandmarks?.[0]?.[33], right=result.faceLandmarks?.[0]?.[263];
-            if (nose && left && right) {
-              const width=Math.hypot(right.x-left.x,(right.y-left.y)*video.videoHeight/video.videoWidth);
-              const roll=Math.atan2((right.y-left.y)*video.videoHeight/video.videoWidth,right.x-left.x);
-              center ??= [roll,Math.max(width,.001)];
-              const target: [number, number] = [
-                dead(MathUtils.clamp((roll-center[0])*3,-1,1)),
-                dead(MathUtils.clamp((width/center[1]-1)*4,-1,1)),
+            const m=result.facialTransformationMatrixes?.[0]?.data;
+            if (nose && left && right && m && m.length===16) {
+              const yaw=Math.atan2(m[8],m[10]);
+              const pitch=Math.atan2(-m[9],Math.hypot(m[8],m[10]));
+              const depth=Math.abs(m[14]);
+              center ??= [yaw,Math.max(depth,.001),pitch];
+              const target:[number,number,number]=[
+                dead(MathUtils.clamp((yaw-center[0])*4,-1,1)),
+                dead(MathUtils.clamp((1-depth/center[1])*5,-1,1)),
+                dead(MathUtils.clamp((pitch-center[2])*4,-1,1))
               ];
-              smooth = [smooth[0] + (target[0] - smooth[0]) * .13, smooth[1] + (target[1] - smooth[1]) * .13];
+              smooth=[smooth[0]+(target[0]-smooth[0])*.13,smooth[1]+(target[1]-smooth[1])*.13,smooth[2]+(target[2]-smooth[2])*.13];
               onMove(smooth);
             } else {
-              smooth=[0,0];
+              smooth=[0,0,0];
               onMove(null);
             }
           }
