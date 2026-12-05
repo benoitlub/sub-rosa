@@ -60,6 +60,7 @@ function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels
  const controls=useRef<any>(null);
  const focus=useRef<T.Mesh>(null);
  const base=useRef<T.Spherical|null>(null);
+ const velocity=useRef<[number,number]>([0,0]);
  const prevJump=useRef(0);
  const v=useMemo(()=>({aim:new T.Vector3(),forward:new T.Vector3(), right:new T.Vector3(),up:new T.Vector3(), tmp:new T.Vector3(), nav:new T.Vector3(), sph:new T.Spherical()}),[]);
  const held=useRef(new Set<string>());
@@ -91,12 +92,18 @@ function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels
    v.nav.normalize().multiplyScalar(Math.min(dt,.07)*4);
    camera.position.add(v.nav);o.target.add(v.nav);o.update();
   }
-  if(!face){base.current=null;}
-  else{
-   base.current??=new T.Spherical().setFromVector3(v.tmp.copy(camera.position).sub(o.target));
-   const b=base.current;v.sph.set(b.radius,T.MathUtils.clamp(b.phi-face[1]*.075,.19,Math.PI-.19),b.theta+face[0]*.12);
-   v.aim.setFromSpherical(v.sph).add(o.target);
-   camera.position.lerp(v.aim,1-Math.exp(-Math.min(dt,.12)*2.35));o.update();
+  const step=Math.min(dt,.07);
+  const targetSpeed=face&&!document.querySelector("dialog[open]")?face[1]*3:0;
+  const targetTurn=face&&!document.querySelector("dialog[open]")?face[0]*.65:0;
+  velocity.current[0]+=(targetSpeed-velocity.current[0])*(1-Math.exp(-step*5));
+  velocity.current[1]+=(targetTurn-velocity.current[1])*(1-Math.exp(-step*5));
+  if(!face||document.querySelector("dialog[open]"))velocity.current=[0,0];
+  if(Math.abs(velocity.current[0])+Math.abs(velocity.current[1])>.001){
+   camera.getWorldDirection(v.forward);
+   v.forward.applyAxisAngle(camera.up,-velocity.current[1]*step);
+   const radius=camera.position.distanceTo(o.target);
+   camera.position.addScaledVector(v.forward,velocity.current[0]*step);
+   o.target.copy(camera.position).addScaledVector(v.forward,radius);o.update();
   }
   const positionLabel=(id:string,at:Vec4,y:number)=>{
    const label=labels.get(id);if(!label)return;
@@ -126,7 +133,7 @@ function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels
   {space.items.map(item=><Exhibit key={item.id} item={item} angle={angle} slice={slice} onOpen={()=>onItem(item.id)}/>)}
   {space.groups.map(group=><Constellation key={group.id} group={group} angle={angle} slice={slice} onOpen={()=>onGroup(group.id)}/>)}
   {cursor&&<mesh ref={focus}><octahedronGeometry args={[.19,0]}/><meshBasicMaterial color="#f4dbac" wireframe depthTest={false}/></mesh>}
-  <OrbitControls ref={controls} enableDamping dampingFactor={.09} enabled={!face} minDistance={.6} maxDistance={650} enablePan screenSpacePanning />
+  <OrbitControls ref={controls} enableDamping dampingFactor={.09} enabled={true} minDistance={.6} maxDistance={650} enablePan screenSpacePanning />
  </>;
 }
 function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
