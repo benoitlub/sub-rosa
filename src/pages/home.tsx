@@ -55,6 +55,21 @@ function Constellation({group,angle,slice,onOpen}:{group:Group;angle:number;slic
 
  </group>;
 }
+function SpatialLandmarks(){
+ const points=useMemo(()=>{
+  const a=new Float32Array(1800*3);let seed=731;
+  const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  for(let i=0;i<a.length;i++)a[i]=(rand()-.5)*100;
+  return a;
+ },[]);
+ return <group>
+  <points><bufferGeometry><bufferAttribute attach="attributes-position" args={[points,3]}/></bufferGeometry><pointsMaterial color="#b4a4dc" size={.065} transparent opacity={.55} depthWrite={false} sizeAttenuation/></points>
+  <gridHelper args={[160,80,"#615480","#302941"]} position={[0,-4,0]} material-transparent material-opacity={.23}/>
+  <mesh position={[0,0,0]}><sphereGeometry args={[.18,24,16]}/><meshBasicMaterial color="#f4dcff"/></mesh>
+  {[1.2,2.1,3.2].map(radius=><mesh key={radius} rotation={[Math.PI/2,0,0]}><torusGeometry args={[radius,.018,8,96]}/><meshBasicMaterial color="#c5a5ff" transparent opacity={.55}/></mesh>)}
+  {[[18,0,0],[-18,0,0],[0,0,18],[0,0,-18],[0,14,0],[0,-14,0]].map((p,i)=><mesh key={i} position={p as [number,number,number]}><octahedronGeometry args={[.45]}/><meshBasicMaterial color={["#e9b9ff","#e9b9ff","#8bd9ef","#8bd9ef","#f4d7a1","#f4d7a1"][i]} wireframe/></mesh>)}
+ </group>;
+}
 function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
  const {camera,size}=useThree();
  const controls=useRef<any>(null);
@@ -134,6 +149,7 @@ function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels
   <color attach="background" args={["#100d18"]}/>
   <ambientLight intensity={1.6} color="#d5c9e8"/>
   <directionalLight position={[5,7,9]} color="#fff4e8" intensity={2.25}/>
+  <SpatialLandmarks/>
   <Stars radius={160} depth={120} count={280} factor={1.1} saturation={.15} fade speed={0}/>
   {space.items.map(item=><Exhibit key={item.id} item={item} angle={angle} slice={slice} onOpen={()=>onItem(item.id)}/>)}
   {space.groups.map(group=><Constellation key={group.id} group={group} angle={angle} slice={slice} onOpen={()=>onGroup(group.id)}/>)}
