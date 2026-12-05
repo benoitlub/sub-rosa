@@ -70,12 +70,12 @@ function SpatialLandmarks(){
   {[[18,0,0],[-18,0,0],[0,0,18],[0,0,-18],[0,14,0],[0,-14,0]].map((p,i)=><mesh key={i} position={p as [number,number,number]}><octahedronGeometry args={[.45]}/><meshBasicMaterial color={["#e9b9ff","#e9b9ff","#8bd9ef","#8bd9ef","#f4d7a1","#f4d7a1"][i]} wireframe/></mesh>)}
  </group>;
 }
-function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
+function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{travel:number;labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
  const {camera,size}=useThree();
  const controls=useRef<any>(null);
  const focus=useRef<T.Mesh>(null);
  const base=useRef<T.Spherical|null>(null);
- const velocity=useRef<[number,number,number]>([0,0,0]);
+ const applied=useRef<[number,number]>([0,0]);
  const prevJump=useRef(0);
  const v=useMemo(()=>({aim:new T.Vector3(),forward:new T.Vector3(), right:new T.Vector3(),up:new T.Vector3(), tmp:new T.Vector3(), nav:new T.Vector3(), sph:new T.Spherical()}),[]);
  const held=useRef(new Set<string>());
@@ -108,23 +108,22 @@ function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels
    camera.position.add(v.nav);o.target.add(v.nav);o.update();
   }
   const step=Math.min(dt,.07);
-  const targetSpeed=face&&!document.querySelector("dialog[open]")?face[1]*3:0;
-  const targetTurn=face&&!document.querySelector("dialog[open]")?face[0]*.65:0;
-  velocity.current[0]+=(targetSpeed-velocity.current[0])*(1-Math.exp(-step*5));
-  velocity.current[1]+=(targetTurn-velocity.current[1])*(1-Math.exp(-step*5));
-  const targetPitch=face&&!document.querySelector("dialog[open]")?face[2]*.45:0;
-  velocity.current[2]+=(targetPitch-velocity.current[2])*(1-Math.exp(-step*5));
-  if(!face||document.querySelector("dialog[open]"))velocity.current=[0,0,0];
-  if(Math.abs(velocity.current[0])+Math.abs(velocity.current[1])+Math.abs(velocity.current[2])>.001){
-   camera.getWorldDirection(v.forward);
-   v.forward.applyAxisAngle(camera.up,-velocity.current[1]*step);
-   v.right.crossVectors(v.forward,camera.up).normalize();
-   v.forward.applyAxisAngle(v.right,velocity.current[2]*step);
-   v.sph.setFromVector3(v.forward);v.sph.phi=T.MathUtils.clamp(v.sph.phi,.15,Math.PI-.15);v.forward.setFromSpherical(v.sph).normalize();
-   const radius=camera.position.distanceTo(o.target);
-   camera.position.addScaledVector(v.forward,velocity.current[0]*step);
-   o.target.copy(camera.position).addScaledVector(v.forward,radius);o.update();
-  }
+  const blocked=!!document.querySelector("dialog[open]");
+  const yaw=face&&!blocked?face[0]*.12:0;
+  const pitch=face&&!blocked?-face[2]*.09:0;
+  const blend=1-Math.exp(-step*8);
+  const nextYaw=applied.current[0]+(yaw-applied.current[0])*blend;
+  const nextPitch=applied.current[1]+(pitch-applied.current[1])*blend;
+  camera.getWorldDirection(v.forward);
+  v.sph.setFromVector3(v.forward);
+  v.sph.theta+=nextYaw-applied.current[0];
+  const oldPhi=v.sph.phi;
+  v.sph.phi=T.MathUtils.clamp(oldPhi+nextPitch-applied.current[1],.15,Math.PI-.15);
+  applied.current=[nextYaw,applied.current[1]+v.sph.phi-oldPhi];
+  v.forward.setFromSpherical(v.sph).normalize();
+  const radius=camera.position.distanceTo(o.target);
+  if(!blocked&&travel)camera.position.addScaledVector(v.forward,travel*3*step);
+  o.target.copy(camera.position).addScaledVector(v.forward,radius);o.update();
   const positionLabel=(id:string,at:Vec4,y:number)=>{
    const label=labels.get(id);if(!label)return;
    const [x,yy,z,w]=project(at,angle),a=neighborhood(w,slice);
@@ -234,6 +233,8 @@ export default function Home(){
  const [space,setSpace]=useState<Space>(initialSpace),live=useRef<Space>(initialSpace()),writes=useRef(Promise.resolve());
  const [ready,setReady]=useState(false),[local,setLocal]=useState(true),[status,setStatus]=useState("");
  const [angle,setAngle]=useState(0),[slice,setSlice]=useState(0),[layers,setLayers]=useState(false);
+ const [travel,setTravel]=useState(0);
+ useEffect(()=>{const stop=()=>setTravel(0);window.addEventListener('blur',stop);document.addEventListener('visibilitychange',stop);return()=>{window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',stop);};},[]);
  const [faceOn,setFaceOn]=useState(false),[face,setFace]=useState<[number,number,number]|null>(null);
  const [jump,setJump]=useState<Jump|null>(null),[aim,setAim]=useState<Aim|null>(null);
  const [distance,setDistance]=useState(5),[shift,setShift]=useState<Vec3>(emptyShift),[exact,setExact]=useState(false),[coords,setCoords]=useState<string[]>([]);
@@ -296,7 +297,7 @@ export default function Home(){
  return <main className="space">
   <div className="viewport" aria-label="Volume Sub Rosa">
    <Canvas camera={{position:[0,1.3,8.5],near:.05,far:300000,fov:50}} dpr={[1,1.5]} gl={{antialias:true}} fallback={<p className="no-gl">La 3D est indisponible ici. Les créations restent accessibles dans le répertoire.</p>}>
-    <Suspense fallback={null}><View face={face} space={space} angle={angle} slice={slice} cursor={aim?{distance,shift,update:updateCursor}:null} jump={jump} onItem={openItem} onGroup={openGroup} labels={labels.current}/></Suspense>
+    <Suspense fallback={null}><View travel={travel} face={face} space={space} angle={angle} slice={slice} cursor={aim?{distance,shift,update:updateCursor}:null} jump={jump} onItem={openItem} onGroup={openGroup} labels={labels.current}/></Suspense>
    </Canvas>
   </div>
   <div className="spatial-labels" style={{visibility:contemplate?"hidden":"visible"}}>
@@ -330,6 +331,9 @@ export default function Home(){
    <button className="icon" title="Suivi du visage" aria-label="Suivi du visage" aria-pressed={faceOn} onClick={()=>{setFaceOn(!faceOn);setFace(null);}}><Camera size={19}/></button>
    <button className="icon" disabled={!!aim} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>setLibrary(true)}><Focus size={20}/></button>
   </nav>
+  <div style={{position:"fixed",right:16,bottom:100,zIndex:20,display:"flex",flexDirection:"column",gap:8}}>
+   {([1,-1] as const).map(dir=><button key={dir} className="icon" style={{touchAction:"none"}} aria-label={dir===1?"Avancer (maintenir)":"Reculer (maintenir)"} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setTravel(dir);}} onPointerUp={()=>setTravel(0)} onPointerCancel={()=>setTravel(0)} onLostPointerCapture={()=>setTravel(0)} onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();setTravel(dir);}}} onKeyUp={()=>setTravel(0)} onBlur={()=>setTravel(0)}>{dir===1?"↑":"↓"}</button>)}
+  </div>
   {faceOn&&<Suspense fallback={<p className="toast">Chargement de la caméra locale…</p>}><FaceCamera onMove={onFace} onClose={()=>{setFaceOn(false);setFace(null);}}/></Suspense>}
   <p className="toast" role="status">{status||(!ready?"Ouverture de la mémoire locale…":"")}</p>
   {composer&&<Composer at={composer} onClose={()=>setComposer(null)} onMake={item=>{if(commit({type:"place",item})){if(Math.abs(project(item.at,angle)[3]-slice)>1)locate(item);setComposer(null);setStatus(local?"Création déposée.":"Création déposée pour cette session.");}}}/>}
