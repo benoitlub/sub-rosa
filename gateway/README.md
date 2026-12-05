@@ -1,0 +1,3 @@
+# SUB ROSA EA gateway
+Cloudflare Worker entry: worker.js. Bind a dedicated D1 database as DB and apply schema.sql. Configure EA_KEYS as a secret JSON object mapping each member name to a unique random token of at least 32 characters. Never put tokens in browser code or Git. All event access is authenticated. client.mjs is a server-side adapter for existing agents.
+CREATE currently supports text only. Other event kinds are journal entries, not autonomous execution. No agent is connected until its own runtime calls the gateway successfully. The browser does not yet synchronize this journal. Cata R6 and Pattou require a supported external action bridge. Do not copy private conversations into the shared journal.
