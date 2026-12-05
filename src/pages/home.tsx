@@ -25,21 +25,32 @@ function Exhibit({item,angle,slice,onOpen}:{item:Creation;angle:number;slice:num
   const c=document.createElement("canvas");c.width=1024;c.height=512;
   const ctx=c.getContext("2d");if(!ctx)return null;
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;
+  if(item.kind==="text"){
+   ctx.font="48px Georgia";const lines:string[]=[];let line="";
+   for(const word of item.text.split(/\s+/)){const next=line?line+" "+word:word;if(line&&ctx.measureText(next).width>850){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);
+   const shown=lines.slice(0,12);if(lines.length>12)shown[11]+="…";
+   const width=Math.min(1024,Math.max(160,...shown.map(l=>ctx.measureText(l).width+48)));
+   c.width=Math.ceil(width);c.height=shown.length*62+52;
+   ctx.font="48px Georgia";ctx.fillStyle="#fff4e8";ctx.shadowColor=color;ctx.shadowBlur=8;
+   shown.forEach((l,i)=>ctx.fillText(l,24,48+i*62));
+   ctx.shadowBlur=0;ctx.font="22px sans-serif";ctx.fillStyle=color;ctx.fillText(item.author,24,c.height-12);
+   t.needsUpdate=true;return t;
+  }
   ctx.fillStyle="#100d18";ctx.fillRect(0,0,1024,512);
   ctx.strokeStyle=color;ctx.lineWidth=3;ctx.strokeRect(12,12,1000,488);
   ctx.fillStyle=color;ctx.font="26px sans-serif";ctx.fillText(item.author,48,55);
   ctx.fillStyle="#fff4e8";ctx.font="42px Georgia";
-  const words=(item.kind==="text"?item.text:item.title).split(/\s+/);let line="",y=125;
+  const words=item.title.split(/\s+/);let line="",y=125;
   for(const word of words){if(ctx.measureText(line+" "+word).width>920){ctx.fillText(line,48,y);y+=54;line=word;}else line+=(line?" ":"")+word;if(y>450)break;}
   if(y<=450)ctx.fillText(line,48,y);
-  if(item.kind!=="text"&&item.mime.startsWith("image/")){const img=new Image();img.onload=()=>{ctx.clearRect(24,78,976,410);const k=Math.min(976/img.width,410/img.height);ctx.drawImage(img,(1024-img.width*k)/2,78+(410-img.height*k)/2,img.width*k,img.height*k);t.needsUpdate=true;};img.src=item.data;}
+  if(item.mime.startsWith("image/")){const img=new Image();img.onload=()=>{ctx.clearRect(24,78,976,410);const k=Math.min(976/img.width,410/img.height);ctx.drawImage(img,(1024-img.width*k)/2,78+(410-img.height*k)/2,img.width*k,img.height*k);t.needsUpdate=true;};img.src=item.data;}
   return t;
  },[item,color]);
  useEffect(()=>()=>texture?.dispose(),[texture]);
  if(alpha<=.05)return null;
  return <group position={[x,y,z]}>
  {item.kind==="object"?<mesh onClick={e=>{e.stopPropagation();onOpen();}} rotation={[.35,.52,0]}><Geometry shape={item.shape}/><meshStandardMaterial color={color} emissive={color} emissiveIntensity={.5} metalness={.3} roughness={.3} opacity={alpha} transparent/></mesh>:
- <mesh onClick={e=>{e.stopPropagation();onOpen();}}><planeGeometry args={[2.8,1.4]}/><meshBasicMaterial map={texture} transparent opacity={alpha} side={T.DoubleSide} depthWrite={false}/></mesh>}
+ <mesh onClick={e=>{e.stopPropagation();onOpen();}}><planeGeometry args={item.kind==="text"&&texture?[texture.image.width/360,texture.image.height/360]:[2.8,1.4]}/><meshBasicMaterial map={texture} transparent opacity={alpha} side={T.DoubleSide} depthWrite={false}/></mesh>}
  </group>;
 }
 function Constellation({group,angle,slice,onOpen}:{group:Group;angle:number;slice:number;onOpen:()=>void}){
