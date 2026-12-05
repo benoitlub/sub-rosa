@@ -1,0 +1,71 @@
+name: Import SUB ROSA v0.2.0
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "source/SUB-ROSA-v0.2.0.tar.xz.b64"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sub-rosa-source-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Restore original sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode source/SUB-ROSA-v0.2.0.tar.xz.b64 | tar -xJ -C .
+          test -f package.json
+          test -f src/main.tsx
+      - name: Configure Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve lockfile
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Install dependencies
+        run: npm ci
+      - name: Restore offline MediaPipe WASM
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p public/mediapipe/wasm public/models
+          cp node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js public/mediapipe/wasm/
+          cp node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm public/mediapipe/wasm/
+      - name: Restore official Face Landmarker model
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --silent --show-error \
+            https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task \
+            --output public/models/face_landmarker.task
+          test -s public/models/face_landmarker.task
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Commit extracted files and compiled distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Sources already imported"
+          else
+            git commit -m "Import original SUB ROSA v0.2.0 sources and built app"
+            git push origin HEAD:main
+          fi
