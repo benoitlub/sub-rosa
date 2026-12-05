@@ -55,19 +55,37 @@ function Constellation({group,angle,slice,onOpen}:{group:Group;angle:number;slic
 
  </group>;
 }
+function EtherCloud({at=[0,0,0],color="#c5a5ff",count=240,radius=2,ambient=false}:{at?:[number,number,number];color?:string;count?:number;radius?:number;ambient?:boolean}){
+ const geometry=useMemo(()=>{
+  const positions=new Float32Array(count*3),phases=new Float32Array(count);
+  let seed=731;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  for(let i=0;i<count;i++){
+   const theta=rand()*Math.PI*2,z=rand()*2-1,r=radius*Math.cbrt(rand()),q=Math.sqrt(1-z*z);
+   positions.set(ambient?[(rand()-.5)*radius*2,(rand()-.5)*radius*2,(rand()-.5)*radius*2]:[r*q*Math.cos(theta),r*z,r*q*Math.sin(theta)],i*3);phases[i]=rand()*6.283;
+  }
+  const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(positions,3));g.setAttribute("phase",new T.BufferAttribute(phases,1));return g;
+ },[count,radius,ambient]);
+ const material=useMemo(()=>new T.ShaderMaterial({
+  uniforms:{time:{value:0},tint:{value:new T.Color(color)},ambient:{value:ambient?1:0}},
+  vertexShader:`uniform float time;uniform float ambient;attribute float phase;varying float glow;
+   void main(){vec3 p=position;float t=time*.32+phase;
+   p+=vec3(sin(t),cos(t*.8),sin(t*.7))*.14*(1.-ambient);
+   vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
+   glow=.45+.55*pow(.5+.5*sin(time*1.7+phase),3.);
+   gl_PointSize=clamp((ambient>.5?22.:48.)/max(1.,-mv.z),1.5,26.);}`,
+  fragmentShader:`uniform vec3 tint;varying float glow;
+   void main(){float r=length(gl_PointCoord-.5)*2.;float halo=exp(-5.*r*r)*(1.-smoothstep(.55,1.,r));float core=exp(-38.*r*r);gl_FragColor=vec4(mix(tint,vec3(1.),core), (halo*.55+core*.45)*glow);}`,
+  transparent:true,depthWrite:false,blending:T.AdditiveBlending
+ }),[color,ambient]);
+ useFrame(({clock})=>{material.uniforms.time.value=clock.elapsedTime;});
+ useEffect(()=>()=>geometry.dispose(),[geometry]);useEffect(()=>()=>material.dispose(),[material]);
+ return <points position={at} geometry={geometry} material={material}/>;
+}
 function SpatialLandmarks(){
- const points=useMemo(()=>{
-  const a=new Float32Array(1800*3);let seed=731;
-  const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-  for(let i=0;i<a.length;i++)a[i]=(rand()-.5)*100;
-  return a;
- },[]);
  return <group>
-  <points><bufferGeometry><bufferAttribute attach="attributes-position" args={[points,3]}/></bufferGeometry><pointsMaterial color="#b4a4dc" size={.065} transparent opacity={.55} depthWrite={false} sizeAttenuation/></points>
-  <gridHelper args={[160,80,"#615480","#302941"]} position={[0,-4,0]} material-transparent material-opacity={.23}/>
-  <mesh position={[0,0,0]}><sphereGeometry args={[.18,24,16]}/><meshBasicMaterial color="#f4dcff"/></mesh>
-  {[1.2,2.1,3.2].map(radius=><mesh key={radius} rotation={[Math.PI/2,0,0]}><torusGeometry args={[radius,.018,8,96]}/><meshBasicMaterial color="#c5a5ff" transparent opacity={.55}/></mesh>)}
-  {[[18,0,0],[-18,0,0],[0,0,18],[0,0,-18],[0,14,0],[0,-14,0]].map((p,i)=><mesh key={i} position={p as [number,number,number]}><octahedronGeometry args={[.45]}/><meshBasicMaterial color={["#e9b9ff","#e9b9ff","#8bd9ef","#8bd9ef","#f4d7a1","#f4d7a1"][i]} wireframe/></mesh>)}
+  <EtherCloud ambient count={2200} radius={65} color="#b4a4dc"/>
+  <EtherCloud count={620} radius={2.5} color="#d5b6ff"/>
+  {([[18,0,0],[-18,0,0],[0,0,18],[0,0,-18],[0,14,0],[0,-14,0]] as [number,number,number][]).map((at,i)=><EtherCloud key={i} at={at} count={150} radius={1.1} color={["#e9b9ff","#e9b9ff","#8bd9ef","#8bd9ef","#f4d7a1","#f4d7a1"][i]}/>)}
  </group>;
 }
 function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{travel:number;labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
