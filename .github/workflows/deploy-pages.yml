@@ -3,8 +3,12 @@ name: Deploy SUB ROSA to GitHub Pages
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - README.md
+    paths:
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
   workflow_dispatch:
 
 permissions:
@@ -18,7 +22,6 @@ concurrency:
 
 jobs:
   publish:
-    if: ${{ hashFiles('package-lock.json') != '' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
