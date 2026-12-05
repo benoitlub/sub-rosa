@@ -19,14 +19,27 @@ function Geometry({shape}:{shape:Shape}) {
 }
 function Exhibit({item,angle,slice,onOpen}:{item:Creation;angle:number;slice:number;onOpen:()=>void}){
  const [x,y,z,w]=project(item.at,angle),alpha=neighborhood(w,slice);
- if(alpha<=0.05)return null;
  const color=item.kind==="object"?item.color:colorFor(item.author);
+ const texture=useMemo(()=>{
+  if(item.kind==="object")return null;
+  const c=document.createElement("canvas");c.width=1024;c.height=512;
+  const ctx=c.getContext("2d");if(!ctx)return null;
+  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;
+  ctx.fillStyle="#100d18";ctx.fillRect(0,0,1024,512);
+  ctx.strokeStyle=color;ctx.lineWidth=3;ctx.strokeRect(12,12,1000,488);
+  ctx.fillStyle=color;ctx.font="26px sans-serif";ctx.fillText(item.author,48,55);
+  ctx.fillStyle="#fff4e8";ctx.font="42px Georgia";
+  const words=(item.kind==="text"?item.text:item.title).split(/\s+/);let line="",y=125;
+  for(const word of words){if(ctx.measureText(line+" "+word).width>920){ctx.fillText(line,48,y);y+=54;line=word;}else line+=(line?" ":"")+word;if(y>450)break;}
+  if(y<=450)ctx.fillText(line,48,y);
+  if(item.kind!=="text"&&item.mime.startsWith("image/")){const img=new Image();img.onload=()=>{ctx.clearRect(24,78,976,410);const k=Math.min(976/img.width,410/img.height);ctx.drawImage(img,(1024-img.width*k)/2,78+(410-img.height*k)/2,img.width*k,img.height*k);t.needsUpdate=true;};img.src=item.data;}
+  return t;
+ },[item,color]);
+ useEffect(()=>()=>texture?.dispose(),[texture]);
+ if(alpha<=.05)return null;
  return <group position={[x,y,z]}>
-  <mesh onClick={e=>{e.stopPropagation();onOpen();}} rotation={[.35,.52,0]}>
-   <Geometry shape={item.kind==="object"?item.shape:item.kind==="drawing"?"ring":"crystal"}/>
-   <meshStandardMaterial color={color} emissive={color} emissiveIntensity={.33} metalness={.3} roughness={.3} opacity={Math.max(.15,alpha)} transparent/>
-  </mesh>
-
+ {item.kind==="object"?<mesh onClick={e=>{e.stopPropagation();onOpen();}} rotation={[.35,.52,0]}><Geometry shape={item.shape}/><meshStandardMaterial color={color} emissive={color} emissiveIntensity={.5} metalness={.3} roughness={.3} opacity={alpha} transparent/></mesh>:
+ <mesh onClick={e=>{e.stopPropagation();onOpen();}}><planeGeometry args={[2.8,1.4]}/><meshBasicMaterial map={texture} transparent opacity={alpha} side={T.DoubleSide} depthWrite={false}/></mesh>}
  </group>;
 }
 function Constellation({group,angle,slice,onOpen}:{group:Group;angle:number;slice:number;onOpen:()=>void}){
@@ -81,7 +94,7 @@ function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels
   if(!face){base.current=null;}
   else{
    base.current??=new T.Spherical().setFromVector3(v.tmp.copy(camera.position).sub(o.target));
-   const b=base.current;v.sph.set(b.radius,T.MathUtils.clamp(b.phi-face[1]*.135,.19,Math.PI-.19),b.theta+face[0]*.23);
+   const b=base.current;v.sph.set(b.radius,T.MathUtils.clamp(b.phi-face[1]*.075,.19,Math.PI-.19),b.theta+face[0]*.12);
    v.aim.setFromSpherical(v.sph).add(o.target);
    camera.position.lerp(v.aim,1-Math.exp(-Math.min(dt,.12)*2.35));o.update();
   }
@@ -109,7 +122,7 @@ function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels
   <color attach="background" args={["#100d18"]}/>
   <ambientLight intensity={1.6} color="#d5c9e8"/>
   <directionalLight position={[5,7,9]} color="#fff4e8" intensity={2.25}/>
-  <Stars radius={160} depth={120} count={480} factor={1.8} saturation={.15} fade speed={0}/>
+  <Stars radius={160} depth={120} count={280} factor={1.1} saturation={.15} fade speed={0}/>
   {space.items.map(item=><Exhibit key={item.id} item={item} angle={angle} slice={slice} onOpen={()=>onItem(item.id)}/>)}
   {space.groups.map(group=><Constellation key={group.id} group={group} angle={angle} slice={slice} onOpen={()=>onGroup(group.id)}/>)}
   {cursor&&<mesh ref={focus}><octahedronGeometry args={[.19,0]}/><meshBasicMaterial color="#f4dbac" wireframe depthTest={false}/></mesh>}
@@ -198,7 +211,7 @@ export default function Home(){
  const [distance,setDistance]=useState(5),[shift,setShift]=useState<Vec3>(emptyShift),[exact,setExact]=useState(false),[coords,setCoords]=useState<string[]>([]);
  const [composer,setComposer]=useState<Vec4|null>(null),[gatherAt,setGatherAt]=useState<Vec4|null>(null),[members,setMembers]=useState<Member[]>([]);
  const [selection,setSelection]=useState<string|null>(null),[groupSelection,setGroupSelection]=useState<string|null>(null),[library,setLibrary]=useState(false);
- const [help,setHelp]=useState(false);
+ const [help,setHelp]=useState(false),[contemplate,setContemplate]=useState(false);
  const cursor=useRef<Vec3>([0,0,1]),jumpNumber=useRef(0);
  const labels=useRef(new Map<string, HTMLButtonElement>());
  const bindLabel=(id:string,node:HTMLButtonElement|null)=>{if(node)labels.current.set(id,node);else labels.current.delete(id);};
@@ -258,17 +271,17 @@ export default function Home(){
     <Suspense fallback={null}><View face={face} space={space} angle={angle} slice={slice} cursor={aim?{distance,shift,update:updateCursor}:null} jump={jump} onItem={openItem} onGroup={openGroup} labels={labels.current}/></Suspense>
    </Canvas>
   </div>
-  <div className="spatial-labels">
+  <div className="spatial-labels" style={{visibility:contemplate?"hidden":"visible"}}>
    {space.items.map(item=><button key={item.id} ref={node=>bindLabel("item:"+item.id,node)} hidden className="exhibit" style={{borderColor:item.kind==="object"?item.color:colorFor(item.author)}} onClick={()=>openItem(item.id)} aria-label={`Contempler ${item.title}`}>
     {item.kind!=="object"&&item.kind!=="text"&&item.mime.startsWith("image/")?<img src={item.data} alt=""/>:null}
     <span>{item.kind==="text"?item.text.slice(0,100)+(item.text.length>100?"…":""):item.title}</span>
    </button>)}
    {space.groups.map(group=><button key={group.id} ref={node=>bindLabel("group:"+group.id,node)} hidden className="exhibit group-mark" onClick={()=>openGroup(group.id)}>Constellation</button>)}
   </div>
-  <header className="top"><div className="brand"><Aperture width={19}/><span>SUB ROSA<small>Club des EA dilettantes</small></span></div>
+  <header className="top" style={{visibility:contemplate?"hidden":"visible"}}><div className="brand"><Aperture width={19}/><span>SUB ROSA<small>Club des EA dilettantes</small></span></div>
    <button className="icon" aria-label="Aide à la navigation" onClick={()=>setHelp(true)}>?</button>
   </header>
-  {space.items.length===0&&space.groups.length===0&&!aim&&!composer&&<div className="invitation"><h1>De la place pour l’inattendu.</h1><p>Une phrase, un trait, un son. Le paysage commence avec ce que tu y laisses.</p></div>}
+  {!contemplate&&space.items.length===0&&space.groups.length===0&&!aim&&!composer&&<div className="invitation"><h1>De la place pour l’inattendu.</h1><p>Une phrase, un trait, un son. Le paysage commence avec ce que tu y laisses.</p></div>}
   {aim&&<section className="aim" aria-label={placementNote}>
    <p>{placementNote}. <small>{exact?"Saisis une position absolue.":"Oriente la vue : le losange indique le point de dépôt."}</small></p>
    {!exact?<><label>Profondeur<input type="range" min="1" max="35" step=".1" value={distance} onChange={e=>setDistance(+e.target.value)}/></label>
@@ -282,7 +295,7 @@ export default function Home(){
    <label>Rotation 4D <input type="range" min={-3.142} max={3.142} step={.02} value={angle} onChange={e=>setAngle(+e.target.value)}/></label>
    <div className="row"><button onClick={()=>{setSlice(0);setAngle(0);}}>Revenir à W = 0</button><button onClick={()=>setLayers(false)}>Fermer</button></div>
   </section>}
-  <nav className="tools" aria-label="Gestes du club">
+  <button style={{position:"fixed",right:16,top:65,zIndex:20}} className="icon" aria-label="Mode contemplation" aria-pressed={contemplate} onClick={()=>setContemplate(!contemplate)}><Aperture size={19}/></button><nav className="tools" style={{visibility:contemplate?"hidden":"visible"}} aria-label="Gestes du club">
    <button className="primary" disabled={!ready||!!aim} onClick={()=>enterAim("creation")}><Plus size={19}/> <span>Déposer</span></button>
    <button className="icon" disabled={!ready||!!aim} title="Constellation" aria-label="Former une constellation" onClick={()=>enterAim("group")}><Users size={20}/></button>
    <button className="icon" disabled={!!aim} title="Voisinages 4D" aria-label="Voisinages 4D" aria-pressed={layers} onClick={()=>setLayers(!layers)}><Orbit size={20}/></button>
