@@ -55,12 +55,12 @@ function Constellation({group,angle,slice,onOpen}:{group:Group;angle:number;slic
 
  </group>;
 }
-function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels: Map<string,HTMLButtonElement>;face:[number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
+function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
  const {camera,size}=useThree();
  const controls=useRef<any>(null);
  const focus=useRef<T.Mesh>(null);
  const base=useRef<T.Spherical|null>(null);
- const velocity=useRef<[number,number]>([0,0]);
+ const velocity=useRef<[number,number,number]>([0,0,0]);
  const prevJump=useRef(0);
  const v=useMemo(()=>({aim:new T.Vector3(),forward:new T.Vector3(), right:new T.Vector3(),up:new T.Vector3(), tmp:new T.Vector3(), nav:new T.Vector3(), sph:new T.Spherical()}),[]);
  const held=useRef(new Set<string>());
@@ -97,10 +97,15 @@ function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels
   const targetTurn=face&&!document.querySelector("dialog[open]")?face[0]*.65:0;
   velocity.current[0]+=(targetSpeed-velocity.current[0])*(1-Math.exp(-step*5));
   velocity.current[1]+=(targetTurn-velocity.current[1])*(1-Math.exp(-step*5));
-  if(!face||document.querySelector("dialog[open]"))velocity.current=[0,0];
-  if(Math.abs(velocity.current[0])+Math.abs(velocity.current[1])>.001){
+  const targetPitch=face&&!document.querySelector("dialog[open]")?face[2]*.45:0;
+  velocity.current[2]+=(targetPitch-velocity.current[2])*(1-Math.exp(-step*5));
+  if(!face||document.querySelector("dialog[open]"))velocity.current=[0,0,0];
+  if(Math.abs(velocity.current[0])+Math.abs(velocity.current[1])+Math.abs(velocity.current[2])>.001){
    camera.getWorldDirection(v.forward);
    v.forward.applyAxisAngle(camera.up,-velocity.current[1]*step);
+   v.right.crossVectors(v.forward,camera.up).normalize();
+   v.forward.applyAxisAngle(v.right,velocity.current[2]*step);
+   v.sph.setFromVector3(v.forward);v.sph.phi=T.MathUtils.clamp(v.sph.phi,.15,Math.PI-.15);v.forward.setFromSpherical(v.sph).normalize();
    const radius=camera.position.distanceTo(o.target);
    camera.position.addScaledVector(v.forward,velocity.current[0]*step);
    o.target.copy(camera.position).addScaledVector(v.forward,radius);o.update();
@@ -213,7 +218,7 @@ export default function Home(){
  const [space,setSpace]=useState<Space>(initialSpace),live=useRef<Space>(initialSpace()),writes=useRef(Promise.resolve());
  const [ready,setReady]=useState(false),[local,setLocal]=useState(true),[status,setStatus]=useState("");
  const [angle,setAngle]=useState(0),[slice,setSlice]=useState(0),[layers,setLayers]=useState(false);
- const [faceOn,setFaceOn]=useState(false),[face,setFace]=useState<[number,number]|null>(null);
+ const [faceOn,setFaceOn]=useState(false),[face,setFace]=useState<[number,number,number]|null>(null);
  const [jump,setJump]=useState<Jump|null>(null),[aim,setAim]=useState<Aim|null>(null);
  const [distance,setDistance]=useState(5),[shift,setShift]=useState<Vec3>(emptyShift),[exact,setExact]=useState(false),[coords,setCoords]=useState<string[]>([]);
  const [composer,setComposer]=useState<Vec4|null>(null),[gatherAt,setGatherAt]=useState<Vec4|null>(null),[members,setMembers]=useState<Member[]>([]);
@@ -224,7 +229,7 @@ export default function Home(){
  const bindLabel=(id:string,node:HTMLButtonElement|null)=>{if(node)labels.current.set(id,node);else labels.current.delete(id);};
  const selected=space.items.find(item=>item.id===selection),chosenGroup=space.groups.find(g=>g.id===groupSelection);
  const updateCursor=useCallback((p:Vec3)=>{cursor.current=p;},[]);
- const onFace=useCallback((p:[number,number]|null)=>setFace(p),[]);
+ const onFace=useCallback((p:[number,number,number]|null)=>setFace(p),[]);
  useEffect(()=>{
   let running=true;events().then(list=>{if(running){live.current=replay(list);setSpace(live.current);setReady(true);}}).catch(()=>{
    if(running){setLocal(false);setReady(true);setStatus("Stockage indisponible : les dépôts ne dureront que cette session.");}
