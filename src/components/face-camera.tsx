@@ -40,7 +40,7 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
         }
         if (!active) { landmarker.close(); return; }
         setStatus("live");
-        setMessage("Position neutre : arrêt. Penche-toi vers la caméra pour avancer, éloigne-toi pour reculer, tourne la tête pour pivoter et lève ou baisse le menton pour regarder en hauteur.");
+        setMessage("Tourne légèrement la tête pour explorer le cadrage. Maintiens les flèches pour avancer ou reculer.");
         const track = () => {
           const video = videoRef.current;
           if (!active) return;
