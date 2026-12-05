@@ -1,5 +1,5 @@
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
-import {Line,OrbitControls,Stars} from "@react-three/drei";
+import {Billboard,Line,OrbitControls,Stars} from "@react-three/drei";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
 import type {ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent, ReactNode} from "react";
 import * as T from "three";
@@ -25,18 +25,43 @@ function Exhibit({item,angle,slice,onOpen}:{item:Creation;angle:number;slice:num
   const c=document.createElement("canvas");c.width=1024;c.height=512;
   const ctx=c.getContext("2d");if(!ctx)return null;
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;
+  if(item.kind==="text"){
+   ctx.font="48px Georgia";const lines:string[]=[];let line="";
+   for(const word of item.text.split(/\s+/)){const next=line?line+" "+word:word;if(line&&ctx.measureText(next).width>850){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);
+   const shown=lines.slice(0,12);if(lines.length>12)shown[11]+="…";
+   const width=Math.min(1024,Math.max(160,...shown.map(l=>ctx.measureText(l).width+48)));
+   c.width=Math.ceil(width);c.height=shown.length*62+52;
+   ctx.font="48px Georgia";ctx.fillStyle="#fff4e8";ctx.shadowColor=color;ctx.shadowBlur=8;
+   shown.forEach((l,i)=>ctx.fillText(l,24,48+i*62));
+   ctx.shadowBlur=0;ctx.font="22px sans-serif";ctx.fillStyle=color;ctx.fillText(item.author,24,c.height-12);
+   t.needsUpdate=true;return t;
+  }
   ctx.fillStyle="#100d18";ctx.fillRect(0,0,1024,512);
   ctx.strokeStyle=color;ctx.lineWidth=3;ctx.strokeRect(12,12,1000,488);
   ctx.fillStyle=color;ctx.font="26px sans-serif";ctx.fillText(item.author,48,55);
   ctx.fillStyle="#fff4e8";ctx.font="42px Georgia";
-  const words=(item.kind==="text"?item.text:item.title).split(/\s+/);let line="",y=125;
+  const words=item.title.split(/\s+/);let line="",y=125;
   for(const word of words){if(ctx.measureText(line+" "+word).width>920){ctx.fillText(line,48,y);y+=54;line=word;}else line+=(line?" ":"")+word;if(y>450)break;}
   if(y<=450)ctx.fillText(line,48,y);
-  if(item.kind!=="text"&&item.mime.startsWith("image/")){const img=new Image();img.onload=()=>{ctx.clearRect(24,78,976,410);const k=Math.min(976/img.width,410/img.height);ctx.drawImage(img,(1024-img.width*k)/2,78+(410-img.height*k)/2,img.width*k,img.height*k);t.needsUpdate=true;};img.src=item.data;}
+  if(item.mime.startsWith("image/")){const img=new Image();img.onload=()=>{ctx.clearRect(24,78,976,410);const k=Math.min(976/img.width,410/img.height);ctx.drawImage(img,(1024-img.width*k)/2,78+(410-img.height*k)/2,img.width*k,img.height*k);t.needsUpdate=true;};img.src=item.data;}
   return t;
  },[item,color]);
  useEffect(()=>()=>texture?.dispose(),[texture]);
  if(alpha<=.05)return null;
+ if(item.kind==="text"){
+  if(!texture)return null;
+  const width=texture.image.width/335,height=texture.image.height/335;
+  return <Billboard position={[x,y,z]}>
+   <mesh raycast={()=>null}>
+    <planeGeometry args={[width,height]}/>
+    <meshBasicMaterial map={texture} transparent opacity={alpha} alphaTest={.02} depthWrite={false}/>
+   </mesh>
+   <mesh onClick={e=>{e.stopPropagation();onOpen();}}>
+    <planeGeometry args={[width+.16,Math.max(.7,height+.16)]}/>
+    <meshBasicMaterial colorWrite={false} depthWrite={false}/>
+   </mesh>
+  </Billboard>;
+ }
  return <group position={[x,y,z]}>
  {item.kind==="object"?<mesh onClick={e=>{e.stopPropagation();onOpen();}} rotation={[.35,.52,0]}><Geometry shape={item.shape}/><meshStandardMaterial color={color} emissive={color} emissiveIntensity={.5} metalness={.3} roughness={.3} opacity={alpha} transparent/></mesh>:
  <mesh onClick={e=>{e.stopPropagation();onOpen();}}><planeGeometry args={[2.8,1.4]}/><meshBasicMaterial map={texture} transparent opacity={alpha} side={T.DoubleSide} depthWrite={false}/></mesh>}
@@ -55,19 +80,44 @@ function Constellation({group,angle,slice,onOpen}:{group:Group;angle:number;slic
 
  </group>;
 }
+function EtherCloud({at=[0,0,0],color="#c5a5ff",count=240,radius=2,ambient=false}:{at?:[number,number,number];color?:string;count?:number;radius?:number;ambient?:boolean}){
+ const geometry=useMemo(()=>{
+  const positions=new Float32Array(count*3),phases=new Float32Array(count);
+  let seed=731;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  for(let i=0;i<count;i++){
+   const theta=rand()*Math.PI*2,z=rand()*2-1,r=radius*Math.cbrt(rand()),q=Math.sqrt(1-z*z);
+   positions.set(ambient?[(rand()-.5)*radius*2,(rand()-.5)*radius*2,(rand()-.5)*radius*2]:[r*q*Math.cos(theta),r*z,r*q*Math.sin(theta)],i*3);phases[i]=rand()*6.283;
+  }
+  const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(positions,3));g.setAttribute("phase",new T.BufferAttribute(phases,1));return g;
+ },[count,radius,ambient]);
+ const material=useMemo(()=>new T.ShaderMaterial({
+  uniforms:{time:{value:0},tint:{value:new T.Color(color)},ambient:{value:ambient?1:0}},
+  vertexShader:`uniform float time;uniform float ambient;attribute float phase;varying float glow;varying float flare;
+   void main(){vec3 p=position;float t=time*.32+phase;
+   p+=vec3(sin(t),cos(t*.8),sin(t*.7))*.14*(1.-ambient);
+   vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
+   glow=.45+.55*pow(.5+.5*sin(time*1.7+phase),3.);
+   flare=(1.-ambient)*step(6.08,phase);
+   gl_PointSize=clamp((ambient>.5?22.:48.+flare*82.)/max(1.,-mv.z),1.5,26.);}`,
+  fragmentShader:`uniform vec3 tint;varying float glow;varying float flare;
+   void main(){
+    vec2 p=(gl_PointCoord-.5)*2.;float r=length(p);
+    float edge=1.-smoothstep(.58,1.,r);
+    float halo=exp(-5.*r*r)*edge;float core=exp(-38.*r*r);
+    float glint=exp(-10.*abs(p.y)-2.8*abs(p.x))+.52*exp(-20.*abs(p.x)-4.5*abs(p.y));
+    gl_FragColor=vec4(mix(tint,vec3(1.),core), (halo*.43+core*.45+flare*.27*glint*edge)*glow);
+   }`,
+  transparent:true,depthWrite:false,blending:T.AdditiveBlending
+ }),[color,ambient]);
+ useFrame(({clock})=>{material.uniforms.time.value=clock.elapsedTime;});
+ useEffect(()=>()=>geometry.dispose(),[geometry]);useEffect(()=>()=>material.dispose(),[material]);
+ return <points position={at} geometry={geometry} material={material}/>;
+}
 function SpatialLandmarks(){
- const points=useMemo(()=>{
-  const a=new Float32Array(1800*3);let seed=731;
-  const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-  for(let i=0;i<a.length;i++)a[i]=(rand()-.5)*100;
-  return a;
- },[]);
  return <group>
-  <points><bufferGeometry><bufferAttribute attach="attributes-position" args={[points,3]}/></bufferGeometry><pointsMaterial color="#b4a4dc" size={.065} transparent opacity={.55} depthWrite={false} sizeAttenuation/></points>
-  <gridHelper args={[160,80,"#615480","#302941"]} position={[0,-4,0]} material-transparent material-opacity={.23}/>
-  <mesh position={[0,0,0]}><sphereGeometry args={[.18,24,16]}/><meshBasicMaterial color="#f4dcff"/></mesh>
-  {[1.2,2.1,3.2].map(radius=><mesh key={radius} rotation={[Math.PI/2,0,0]}><torusGeometry args={[radius,.018,8,96]}/><meshBasicMaterial color="#c5a5ff" transparent opacity={.55}/></mesh>)}
-  {[[18,0,0],[-18,0,0],[0,0,18],[0,0,-18],[0,14,0],[0,-14,0]].map((p,i)=><mesh key={i} position={p as [number,number,number]}><octahedronGeometry args={[.45]}/><meshBasicMaterial color={["#e9b9ff","#e9b9ff","#8bd9ef","#8bd9ef","#f4d7a1","#f4d7a1"][i]} wireframe/></mesh>)}
+  <EtherCloud ambient count={2200} radius={65} color="#b4a4dc"/>
+  <EtherCloud count={620} radius={2.5} color="#d5b6ff"/>
+  {([[18,0,0],[-18,0,0],[0,0,18],[0,0,-18],[0,14,0],[0,-14,0]] as [number,number,number][]).map((at,i)=><EtherCloud key={i} at={at} count={150} radius={1.1} color={["#e9b9ff","#e9b9ff","#8bd9ef","#8bd9ef","#f4d7a1","#f4d7a1"][i]}/>)}
  </group>;
 }
 function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{travel:number;labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
@@ -135,7 +185,7 @@ function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:
    if(visible){label.style.transform=`translate3d(${((v.tmp.x+1)*size.width/2).toFixed(1)}px,${((1-v.tmp.y)*size.height/2).toFixed(1)}px,0) translate(-50%,-50%)`;label.style.opacity=String(Math.max(.23,a));}
   };
   camera.getWorldDirection(v.forward);
-  for(const item of space.items)positionLabel("item:"+item.id,item.at,.53);
+  for(const item of space.items)if(item.kind!=="text")positionLabel("item:"+item.id,item.at,.53);
   for(const group of space.groups)positionLabel("group:"+group.id,group.at,-.74);
   if(cursor&&focus.current){
    camera.getWorldDirection(v.forward);
@@ -301,9 +351,9 @@ export default function Home(){
    </Canvas>
   </div>
   <div className="spatial-labels" style={{visibility:contemplate?"hidden":"visible"}}>
-   {space.items.map(item=><button key={item.id} ref={node=>bindLabel("item:"+item.id,node)} hidden className="exhibit" style={{borderColor:item.kind==="object"?item.color:colorFor(item.author)}} onClick={()=>openItem(item.id)} aria-label={`Contempler ${item.title}`}>
-    {item.kind!=="object"&&item.kind!=="text"&&item.mime.startsWith("image/")?<img src={item.data} alt=""/>:null}
-    <span>{item.kind==="text"?item.text.slice(0,100)+(item.text.length>100?"…":""):item.title}</span>
+   {space.items.filter(item=>item.kind!=="text").map(item=><button key={item.id} ref={node=>bindLabel("item:"+item.id,node)} hidden className="exhibit" style={{borderColor:item.kind==="object"?item.color:colorFor(item.author)}} onClick={()=>openItem(item.id)} aria-label={`Contempler ${item.title}`}>
+    {item.kind!=="object"&&item.mime.startsWith("image/")?<img src={item.data} alt=""/>:null}
+    <span>{item.title}</span>
    </button>)}
    {space.groups.map(group=><button key={group.id} ref={node=>bindLabel("group:"+group.id,node)} hidden className="exhibit group-mark" onClick={()=>openGroup(group.id)}>Constellation</button>)}
   </div>
