@@ -1,9 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {MathUtils} from "three";
-import {X,Eye,EyeOff} from "lucide-react";
-export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, number, number] | null) => void; onClose: () => void }) {
+export function CameraNavigator({ onMove }: { onMove: (point: [number, number, number] | null) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [preview,setPreview]=useState(false);
   const [status, setStatus] = useState<"starting" | "live" | "error">("starting");
   const [message, setMessage] = useState("Initialisation locale de la navigation gestuelle…");
   useEffect(() => {
@@ -93,13 +91,8 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
       onMove(null);
     };
   }, [onMove]);
-  return (
-    <section className="camera-panel" aria-label="Navigation caméra" style={preview||status==="error"?undefined:{width:"auto",maxWidth:"calc(100vw - 24px)",padding:"6px 9px"}}>
-      <div className="card-topline"><span className="tiny-tag" role="status">{status==="live"?"Caméra active":status==="error"?"Caméra indisponible":"Initialisation…"}</span><button className="modal-close" onClick={()=>setPreview(v=>!v)} aria-label={preview?"Masquer la vidéo sans arrêter le suivi":"Afficher la vidéo"}>{preview?<EyeOff size={15}/>:<Eye size={15}/>}</button><button className="modal-close" onClick={onClose} aria-label="Désactiver la caméra"><X size={15} /></button></div>
-      {(preview||status==="error")&&<p className="camera-copy">{message}</p>}
-      <video ref={videoRef} className="camera-preview" muted playsInline style={preview?undefined:{position:"absolute",width:1,height:1,opacity:0,pointerEvents:"none"}} />
-       {preview&&<div className="mini-label" style={{ marginTop: 9 }}>{status === "live" ? "Traitement local · aucun flux envoyé" : status === "error" ? "Caméra non active" : "Chargement du modèle local"}</div>}
-    </section>
-  );
+  return <div style={{position:"fixed",left:8,bottom:8,zIndex:15,pointerEvents:"none"}}>
+    <video ref={videoRef} muted playsInline aria-hidden="true" style={{position:"absolute",width:1,height:1,opacity:0,pointerEvents:"none"}}/>
+    <span role="status" title={message} aria-label={status==="live"?"Suivi facial actif":message} style={{display:"block",width:6,height:6,borderRadius:"50%",background:status==="live"?"#83c8ad":status==="error"?"#e2a479":"#a59ab9",opacity:.8}}/>
+  </div>;
 }
-
