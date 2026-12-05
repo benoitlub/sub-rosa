@@ -1,0 +1,323 @@
+import {Canvas,useFrame,useThree} from "@react-three/fiber";
+import {Line,OrbitControls,Stars} from "@react-three/drei";
+import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
+import type {ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent, ReactNode} from "react";
+import * as T from "three";
+import {Aperture,Camera,Focus,Orbit,Plus,Users,X} from "lucide-react";
+import {apply,AUTHOR_NAMES,exportCreation,importCreation,initialSpace,MAX_FILE,MEMBERS,MIME,neighborhood,project,readCreation,replay,unproject,validPosition} from "@/lib/sherlock-space";
+import type {Author,Creation,Event,Group,Member,Shape,Space,Vec3,Vec4} from "@/lib/sherlock-space";
+import {events,record} from "@/lib/space-store";
+const FaceCamera=lazy(()=>import("@/components/face-camera").then(x=>({default:x.CameraNavigator})));
+const colors=["#f8cc9a","#ffeab7","#f69bc3","#b2b4ff","#8cded0","#76c4da","#e5b4f1","#bded92","#ffa997"];
+const colorFor=(who:Author)=>who==="Visiteur"?"#dcb8ee":colors[MEMBERS.indexOf(who)];
+interface Jump {at:Vec3; tick:number}
+type Cursor={distance:number;shift:Vec3;update:(p:Vec3)=>void};
+function Geometry({shape}:{shape:Shape}) {
+ if(shape==="orb")return <sphereGeometry args={[.34,32,24]}/>;
+ if(shape==="ring")return <torusGeometry args={[.31,.075,14,48]}/>;
+ return <octahedronGeometry args={[.42,0]}/>;
+}
+function Exhibit({item,angle,slice,onOpen}:{item:Creation;angle:number;slice:number;onOpen:()=>void}){
+ const [x,y,z,w]=project(item.at,angle),alpha=neighborhood(w,slice);
+ if(alpha<=0.05)return null;
+ const color=item.kind==="object"?item.color:colorFor(item.author);
+ return <group position={[x,y,z]}>
+  <mesh onClick={e=>{e.stopPropagation();onOpen();}} rotation={[.35,.52,0]}>
+   <Geometry shape={item.kind==="object"?item.shape:item.kind==="drawing"?"ring":"crystal"}/>
+   <meshStandardMaterial color={color} emissive={color} emissiveIntensity={.33} metalness={.3} roughness={.3} opacity={Math.max(.15,alpha)} transparent/>
+  </mesh>
+
+ </group>;
+}
+function Constellation({group,angle,slice,onOpen}:{group:Group;angle:number;slice:number;onOpen:()=>void}){
+ const nodes=group.members.map((_,i)=>project([group.at[0]+Math.cos(i*Math.PI*2/3)*.74,group.at[1]+Math.sin(i*Math.PI*2/3)*.74,group.at[2]+(i-1)*.18,group.at[3]+(i-1)*.14],angle));
+ const center=project(group.at,angle),opacity=neighborhood(center[3],slice);
+ if(opacity<.06)return null;
+ const points=nodes.map(n=>n.slice(0,3) as Vec3);
+ return <group>
+  <Line points={[...points,points[0]]} color="#ae8fd1" lineWidth={1.3} opacity={opacity*.74} transparent />
+  {points.map((point,i)=><mesh key={group.members[i]} position={point} onClick={e=>{e.stopPropagation();onOpen();}}>
+   <sphereGeometry args={[.13,18,14]}/><meshBasicMaterial color={colorFor(group.members[i])} opacity={opacity} transparent />
+  </mesh>)}
+
+ </group>;
+}
+function View({face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:{labels: Map<string,HTMLButtonElement>;face:[number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
+ const {camera,size}=useThree();
+ const controls=useRef<any>(null);
+ const focus=useRef<T.Mesh>(null);
+ const base=useRef<T.Spherical|null>(null);
+ const prevJump=useRef(0);
+ const v=useMemo(()=>({aim:new T.Vector3(),forward:new T.Vector3(), right:new T.Vector3(),up:new T.Vector3(), tmp:new T.Vector3(), nav:new T.Vector3(), sph:new T.Spherical()}),[]);
+ const held=useRef(new Set<string>());
+ useEffect(()=>{
+  const keys=new Set(["w","a","s","d","z","q","arrowup","arrowdown","arrowleft","arrowright"," "]);
+  const down=(e:KeyboardEvent)=>{if(!keys.has(e.key.toLowerCase())||document.querySelector("dialog[open]")||e.target instanceof HTMLElement&&/INPUT|BUTTON|SELECT|TEXTAREA/.test(e.target.tagName)||e.metaKey||e.ctrlKey)return;held.current.add(e.key.toLowerCase());e.preventDefault();};
+  const up=(e:KeyboardEvent)=>held.current.delete(e.key.toLowerCase());
+  const blur=()=>held.current.clear();
+  window.addEventListener("keydown",down);window.addEventListener("keyup",up);window.addEventListener("blur",blur);
+  return ()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener("blur",blur);};
+ },[]);
+ useFrame((_,dt)=>{
+  const o=controls.current;if(!o)return;
+  if(jump&&prevJump.current!==jump.tick){
+   prevJump.current=jump.tick;v.tmp.set(...jump.at).sub(o.target);
+   camera.position.add(v.tmp);o.target.set(...jump.at);o.update();base.current=null;
+  }
+  camera.getWorldDirection(v.forward);
+  v.right.crossVectors(v.forward,camera.up).normalize();
+  v.up.crossVectors(v.right,v.forward).normalize();
+  const keys=held.current;
+  if(!document.querySelector("dialog[open]")&&keys.size){
+   v.nav.set(0,0,0);
+   if(keys.has("w")||keys.has("z")||keys.has("arrowup"))v.nav.add(v.forward);
+   if(keys.has("s")||keys.has("arrowdown"))v.nav.sub(v.forward);
+   if(keys.has("a")||keys.has("q")||keys.has("arrowleft"))v.nav.sub(v.right);
+   if(keys.has("d")||keys.has("arrowright"))v.nav.add(v.right);
+   if(keys.has(" "))v.nav.add(v.up);
+   v.nav.normalize().multiplyScalar(Math.min(dt,.07)*4);
+   camera.position.add(v.nav);o.target.add(v.nav);o.update();
+  }
+  if(!face){base.current=null;}
+  else{
+   base.current??=new T.Spherical().setFromVector3(v.tmp.copy(camera.position).sub(o.target));
+   const b=base.current;v.sph.set(b.radius,T.MathUtils.clamp(b.phi-face[1]*.135,.19,Math.PI-.19),b.theta+face[0]*.23);
+   v.aim.setFromSpherical(v.sph).add(o.target);
+   camera.position.lerp(v.aim,1-Math.exp(-Math.min(dt,.12)*2.35));o.update();
+  }
+  const positionLabel=(id:string,at:Vec4,y:number)=>{
+   const label=labels.get(id);if(!label)return;
+   const [x,yy,z,w]=project(at,angle),a=neighborhood(w,slice);
+   v.tmp.set(x,yy+y,z);
+   const facing=v.tmp.clone().sub(camera.position).dot(v.forward)>0;
+   v.tmp.project(camera);
+   const visible=a>.05&&facing&&v.tmp.z>=-1&&v.tmp.z<=1&&Math.abs(v.tmp.x)<1.17&&Math.abs(v.tmp.y)<1.2;
+   label.hidden=!visible;
+   if(visible){label.style.transform=`translate3d(${((v.tmp.x+1)*size.width/2).toFixed(1)}px,${((1-v.tmp.y)*size.height/2).toFixed(1)}px,0) translate(-50%,-50%)`;label.style.opacity=String(Math.max(.23,a));}
+  };
+  camera.getWorldDirection(v.forward);
+  for(const item of space.items)positionLabel("item:"+item.id,item.at,.53);
+  for(const group of space.groups)positionLabel("group:"+group.id,group.at,-.74);
+  if(cursor&&focus.current){
+   camera.getWorldDirection(v.forward);
+   v.right.crossVectors(v.forward,camera.up).normalize();v.up.crossVectors(v.right,v.forward).normalize();
+   v.aim.copy(camera.position).addScaledVector(v.forward,cursor.distance+cursor.shift[2]).addScaledVector(v.right,cursor.shift[0]).addScaledVector(v.up,cursor.shift[1]);
+   focus.current.position.copy(v.aim);cursor.update(v.aim.toArray() as Vec3);
+  }
+ });
+ return <>
+  <color attach="background" args={["#100d18"]}/>
+  <ambientLight intensity={1.6} color="#d5c9e8"/>
+  <directionalLight position={[5,7,9]} color="#fff4e8" intensity={2.25}/>
+  <Stars radius={160} depth={120} count={480} factor={1.8} saturation={.15} fade speed={0}/>
+  {space.items.map(item=><Exhibit key={item.id} item={item} angle={angle} slice={slice} onOpen={()=>onItem(item.id)}/>)}
+  {space.groups.map(group=><Constellation key={group.id} group={group} angle={angle} slice={slice} onOpen={()=>onGroup(group.id)}/>)}
+  {cursor&&<mesh ref={focus}><octahedronGeometry args={[.19,0]}/><meshBasicMaterial color="#f4dbac" wireframe depthTest={false}/></mesh>}
+  <OrbitControls ref={controls} enableDamping dampingFactor={.09} enabled={!face} minDistance={.6} maxDistance={650} enablePan screenSpacePanning />
+ </>;
+}
+function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
+ const ref=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{const dialog=ref.current;dialog?.showModal();return ()=>{if(dialog?.open)dialog.close();};},[]);
+ return <dialog ref={ref} aria-label={title} onCancel={e=>{e.preventDefault();onClose();}} onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
+  <section className="dialog-content"><div className="dialog-head"><h2>{title}</h2><button className="icon" aria-label="Fermer" onClick={onClose}><X size={20}/></button></div>{children}</section>
+ </dialog>;
+}
+function CreationContent({item}:{item:Creation}){
+ if(item.kind==="text")return <p className="poem">{item.text}</p>;
+ if(item.kind==="object")return <p>Objet 3D · {({orb:"sphère",crystal:"cristal",ring:"anneau"})[item.shape]}</p>;
+ if(item.mime.startsWith("video/"))return <video controls playsInline src={item.data}/>;
+ if(item.mime.startsWith("audio/"))return <audio controls src={item.data}/>;
+ return <img src={item.data} alt={item.title}/>;
+}
+function readMedia(file:File):Promise<string>{
+ if(file.size>MAX_FILE||!MIME.test(file.type))return Promise.reject(Error("Choisis un média reconnu de 3 Mo maximum."));
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error("Ce fichier n’a pas pu être lu."));reader.readAsDataURL(file);});
+}
+function Composer({at,onClose,onMake}:{at:Vec4;onClose:()=>void;onMake:(item:Creation)=>void}){
+ const [kind,setKind]=useState<Creation["kind"]>("text");
+ const [title,setTitle]=useState(""),[body,setBody]=useState(""),[author,setAuthor]=useState<Author>("Visiteur");
+ const [shape,setShape]=useState<Shape>("crystal"),[color,setColor]=useState("#e9b59a");
+ const [media,setMedia]=useState<{data:string;mime:string}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const fileToken=useRef(0), drawing=useRef(false),hasStroke=useRef(false),sketch=useRef<HTMLCanvasElement>(null);
+ const draw=(e:ReactPointerEvent<HTMLCanvasElement>,begin=false)=>{
+  if(!begin&&!drawing.current)return;
+  const c=e.currentTarget,ctx=c.getContext("2d");if(!ctx)return;
+  const bounds=c.getBoundingClientRect(),x=(e.clientX-bounds.left)*c.width/bounds.width,y=(e.clientY-bounds.top)*c.height/bounds.height;
+  if(begin){drawing.current=true;c.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+.1,y+.1);}
+  else ctx.lineTo(x,y);
+  ctx.strokeStyle="#f1caea";ctx.lineWidth=4;ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();hasStroke.current=true;
+ };
+ const choose=async(e:ChangeEvent<HTMLInputElement>)=>{
+  const token=++fileToken.current;setError("");setMedia(null);
+  const file=e.target.files?.[0];if(!file){setBusy(false);return;}
+  setBusy(true);
+  try{const data=await readMedia(file);if(fileToken.current===token){setMedia({data,mime:file.type});setTitle(t=>t||file.name.slice(0,96));}}
+  catch(err){if(fileToken.current===token)setError((err as Error).message);}
+  finally{if(fileToken.current===token)setBusy(false);}
+ };
+ const save=(e:FormEvent)=>{
+  e.preventDefault();setError("");
+  try{
+   const base={id:crypto.randomUUID(),at,created:Date.now(),author,title:title.trim()||({text:"Pensée sans titre",drawing:"Dessin sans titre",media:"Média sans titre",object:"Objet sans titre"})[kind]};
+   let item:Creation;
+   if(kind==="text")item={...base,kind,text:body.trim()};
+   else if(kind==="object")item={...base,kind,shape,color};
+   else if(kind==="drawing"){
+    if(!hasStroke.current||!sketch.current)throw Error("Dessine quelque chose avant de le déposer.");
+    item={...base,kind,mime:"image/png",data:sketch.current.toDataURL("image/png")};
+   }else{if(!media)throw Error("Choisis d’abord un fichier.");item={...base,kind,...media};}
+   onMake(readCreation(item));
+  }catch(err){setError((err as Error).message);}
+ };
+ return <Modal title="Déposer une création" onClose={onClose}>
+  <form onSubmit={save} className="form">
+   <label>Forme d’expression<select value={kind} onChange={e=>{setKind(e.target.value as Creation["kind"]);hasStroke.current=false;setError("");}}>
+    <option value="text">Texte</option><option value="drawing">Dessin</option><option value="media">Image, vidéo ou son</option><option value="object">Objet 3D</option>
+   </select></label>
+   <label>Titre<input type="text" value={title} maxLength={96} onChange={e=>setTitle(e.target.value)} placeholder="Sans titre si tu préfères"/></label>
+   {kind==="text"&&<label>Texte<textarea required maxLength={2400} value={body} onChange={e=>setBody(e.target.value)}/></label>}
+   {kind==="drawing"&&<><canvas className="sketch" aria-label="Surface de dessin" ref={sketch} width={760} height={260} onPointerDown={e=>draw(e,true)} onPointerMove={e=>draw(e)} onPointerUp={()=>{drawing.current=false;}} onPointerCancel={()=>{drawing.current=false;}}/><button type="button" onClick={()=>{const c=sketch.current;if(c)c.getContext("2d")?.clearRect(0,0,c.width,c.height);hasStroke.current=false;}}>Effacer le dessin</button></>}
+   {kind==="media"&&<label>Fichier local · 3 Mo max.<input type="file" accept="image/*,video/*,audio/*" onChange={choose}/></label>}
+   {kind==="object"&&<div className="pair"><label>Forme<select value={shape} onChange={e=>setShape(e.target.value as Shape)}><option value="crystal">Cristal</option><option value="orb">Sphère</option><option value="ring">Anneau</option></select></label><label>Couleur<input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label></div>}
+   <label>Signature manuelle<select value={author} onChange={e=>setAuthor(e.target.value as Author)}>{AUTHOR_NAMES.map(n=><option key={n}>{n}</option>)}</select></label>
+   {author!=="Visiteur"&&<p className="hint">Dépôt manuel au nom d’un membre. Aucun agent connecté.</p>}
+   {error&&<p className="error" role="alert">{error}</p>}
+   <button type="submit" className="primary" disabled={busy}>{busy?"Lecture du fichier…":"Déposer ici"}</button>
+  </form>
+ </Modal>;
+}
+type Aim={kind:"creation"|"group"|"move";id?:string};
+const emptyShift:Vec3=[0,0,0];
+export default function Home(){
+ const [space,setSpace]=useState<Space>(initialSpace),live=useRef<Space>(initialSpace()),writes=useRef(Promise.resolve());
+ const [ready,setReady]=useState(false),[local,setLocal]=useState(true),[status,setStatus]=useState("");
+ const [angle,setAngle]=useState(0),[slice,setSlice]=useState(0),[layers,setLayers]=useState(false);
+ const [faceOn,setFaceOn]=useState(false),[face,setFace]=useState<[number,number]|null>(null);
+ const [jump,setJump]=useState<Jump|null>(null),[aim,setAim]=useState<Aim|null>(null);
+ const [distance,setDistance]=useState(5),[shift,setShift]=useState<Vec3>(emptyShift),[exact,setExact]=useState(false),[coords,setCoords]=useState<string[]>([]);
+ const [composer,setComposer]=useState<Vec4|null>(null),[gatherAt,setGatherAt]=useState<Vec4|null>(null),[members,setMembers]=useState<Member[]>([]);
+ const [selection,setSelection]=useState<string|null>(null),[groupSelection,setGroupSelection]=useState<string|null>(null),[library,setLibrary]=useState(false);
+ const [help,setHelp]=useState(false);
+ const cursor=useRef<Vec3>([0,0,1]),jumpNumber=useRef(0);
+ const labels=useRef(new Map<string, HTMLButtonElement>());
+ const bindLabel=(id:string,node:HTMLButtonElement|null)=>{if(node)labels.current.set(id,node);else labels.current.delete(id);};
+ const selected=space.items.find(item=>item.id===selection),chosenGroup=space.groups.find(g=>g.id===groupSelection);
+ const updateCursor=useCallback((p:Vec3)=>{cursor.current=p;},[]);
+ const onFace=useCallback((p:[number,number]|null)=>setFace(p),[]);
+ useEffect(()=>{
+  let running=true;events().then(list=>{if(running){live.current=replay(list);setSpace(live.current);setReady(true);}}).catch(()=>{
+   if(running){setLocal(false);setReady(true);setStatus("Stockage indisponible : les dépôts ne dureront que cette session.");}
+  });return()=>{running=false;};
+ },[]);
+ useEffect(()=>{if(!status)return;const id=window.setTimeout(()=>setStatus(""),5200);return()=>window.clearTimeout(id);},[status]);
+ const commit=(event:Event)=>{
+  try{const next=apply(live.current,event);live.current=next;setSpace(next);}
+  catch(err){setStatus((err as Error).message);return false;}
+  if(local){writes.current=writes.current.then(()=>record(event)).catch(()=>{setLocal(false);setStatus("Impossible d’enregistrer ce changement. Exporte la création pour la garder.");});}
+  return true;
+ };
+ const enterAim=(kind:Aim["kind"],id?:string)=>{setDistance(5);setShift(emptyShift);setExact(false);setAim({kind,id});setLayers(false);};
+ const position=():Vec4=>unproject([...cursor.current,slice],angle);
+ const confirmAim=()=>{
+  if(!aim)return;
+  const at=exact?coords.map(x=>x.trim()?Number(x):NaN):position();
+  if(!validPosition(at)){setStatus("Indique quatre coordonnées valides.");return;}
+  if(aim.kind==="creation")setComposer(at);
+  if(aim.kind==="group"){setMembers([]);setGatherAt(at);}
+  if(aim.kind==="move"&&aim.id&&commit({type:"move",id:aim.id,at})){const moved=live.current.items.find(i=>i.id===aim.id);if(moved&&Math.abs(project(at,angle)[3]-slice)>1)locate(moved);setStatus("Création déplacée.");}
+  setAim(null);
+ };
+ const locate=(item:Creation|Group)=>{
+  const p=project(item.at,angle);setSlice(p[3]);setJump({at:[p[0],p[1],p[2]],tick:++jumpNumber.current});setLibrary(false);
+ };
+ const share=async(item:Creation)=>{
+  const file=new File([exportCreation(item)],"creation.subrosa.json",{type:"application/json"});
+  if(typeof navigator.share==="function"&&navigator.canShare?.({files:[file]})){
+   try{await navigator.share({files:[file],title:item.title});return;}
+   catch(e){if(e instanceof DOMException&&e.name==="AbortError")return;}
+  }
+  const link=document.createElement("a");const url=URL.createObjectURL(file);
+  link.href=url;link.download=file.name;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),30_000);
+ };
+ const bring=async(event:ChangeEvent<HTMLInputElement>)=>{
+  const file=event.target.files?.[0];event.target.value="";if(!file)return;
+  try{
+   if(file.size>4_100_000)throw Error("Fichier Sub Rosa trop volumineux.");
+   const item=importCreation(await file.text());
+   if(commit({type:"place",item})){locate(item);setSelection(item.id);setStatus("Création importée.");}
+  }catch(e){setStatus((e as Error).message);}
+ };
+ const setMembership=(m:Member)=>setMembers(current=>current.includes(m)?current.filter(x=>x!==m):current.length<3?[...current,m]:current);
+ const shiftBy=(axis:0|1,by:number)=>setShift(old=>{const next=[...old] as Vec3;next[axis]+=by;return next;});
+ const openItem=(id:string)=>{if(!aim)setSelection(id);};const openGroup=(id:string)=>{if(!aim)setGroupSelection(id);};
+ const placementNote=aim?.kind==="group"?"Choisir la place du triangle":aim?.kind==="move"?"Choisir la nouvelle position":"Choisir la place de ta création";
+ return <main className="space">
+  <div className="viewport" aria-label="Volume Sub Rosa">
+   <Canvas camera={{position:[0,1.3,8.5],near:.05,far:300000,fov:50}} dpr={[1,1.5]} gl={{antialias:true}} fallback={<p className="no-gl">La 3D est indisponible ici. Les créations restent accessibles dans le répertoire.</p>}>
+    <Suspense fallback={null}><View face={face} space={space} angle={angle} slice={slice} cursor={aim?{distance,shift,update:updateCursor}:null} jump={jump} onItem={openItem} onGroup={openGroup} labels={labels.current}/></Suspense>
+   </Canvas>
+  </div>
+  <div className="spatial-labels">
+   {space.items.map(item=><button key={item.id} ref={node=>bindLabel("item:"+item.id,node)} hidden className="exhibit" style={{borderColor:item.kind==="object"?item.color:colorFor(item.author)}} onClick={()=>openItem(item.id)} aria-label={`Contempler ${item.title}`}>
+    {item.kind!=="object"&&item.kind!=="text"&&item.mime.startsWith("image/")?<img src={item.data} alt=""/>:null}
+    <span>{item.kind==="text"?item.text.slice(0,100)+(item.text.length>100?"…":""):item.title}</span>
+   </button>)}
+   {space.groups.map(group=><button key={group.id} ref={node=>bindLabel("group:"+group.id,node)} hidden className="exhibit group-mark" onClick={()=>openGroup(group.id)}>Constellation</button>)}
+  </div>
+  <header className="top"><div className="brand"><Aperture width={19}/><span>SUB ROSA<small>Club des EA dilettantes</small></span></div>
+   <button className="icon" aria-label="Aide à la navigation" onClick={()=>setHelp(true)}>?</button>
+  </header>
+  {space.items.length===0&&space.groups.length===0&&!aim&&!composer&&<div className="invitation"><h1>De la place pour l’inattendu.</h1><p>Une phrase, un trait, un son. Le paysage commence avec ce que tu y laisses.</p></div>}
+  {aim&&<section className="aim" aria-label={placementNote}>
+   <p>{placementNote}. <small>{exact?"Saisis une position absolue.":"Oriente la vue : le losange indique le point de dépôt."}</small></p>
+   {!exact?<><label>Profondeur<input type="range" min="1" max="35" step=".1" value={distance} onChange={e=>setDistance(+e.target.value)}/></label>
+   <div className="nudge" aria-label="Ajuster le point"><button onClick={()=>shiftBy(0,-.4)} aria-label="Point à gauche">←</button><button onClick={()=>shiftBy(1,.4)} aria-label="Point plus haut">↑</button><button onClick={()=>shiftBy(1,-.4)} aria-label="Point plus bas">↓</button><button onClick={()=>shiftBy(0,.4)} aria-label="Point à droite">→</button></div></>:
+   <div className="numbers">{["X","Y","Z","W"].map((axis,i)=><label key={axis}>{axis}<input type="number" step="any" min="-100000" max="100000" value={coords[i]??""} onChange={e=>setCoords(prev=>prev.map((x,j)=>j===i?e.target.value:x))}/></label>)}</div>}
+   <div className="row"><button onClick={()=>setAim(null)}>Annuler</button><button onClick={()=>{if(!exact)setCoords(position().map(n=>n.toFixed(2)));setExact(!exact);}}>{exact?"Viser":"Coordonnées"}</button><button className="primary" onClick={confirmAim}>Ici</button></div>
+  </section>}
+  {layers&&!aim&&<section className="layer" aria-label="Navigation dans la quatrième dimension">
+   <p>Les axes tournent. Des créations lointaines deviennent voisines.</p>
+   <label>Voisinage W <input type="number" step=".5" value={slice} onChange={e=>setSlice(Math.max(-100000,Math.min(100000,+e.target.value||0)))}/></label>
+   <label>Rotation 4D <input type="range" min={-3.142} max={3.142} step={.02} value={angle} onChange={e=>setAngle(+e.target.value)}/></label>
+   <div className="row"><button onClick={()=>{setSlice(0);setAngle(0);}}>Revenir à W = 0</button><button onClick={()=>setLayers(false)}>Fermer</button></div>
+  </section>}
+  <nav className="tools" aria-label="Gestes du club">
+   <button className="primary" disabled={!ready||!!aim} onClick={()=>enterAim("creation")}><Plus size={19}/> <span>Déposer</span></button>
+   <button className="icon" disabled={!ready||!!aim} title="Constellation" aria-label="Former une constellation" onClick={()=>enterAim("group")}><Users size={20}/></button>
+   <button className="icon" disabled={!!aim} title="Voisinages 4D" aria-label="Voisinages 4D" aria-pressed={layers} onClick={()=>setLayers(!layers)}><Orbit size={20}/></button>
+   <button className="icon" title="Suivi du visage" aria-label="Suivi du visage" aria-pressed={faceOn} onClick={()=>{setFaceOn(!faceOn);setFace(null);}}><Camera size={19}/></button>
+   <button className="icon" disabled={!!aim} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>setLibrary(true)}><Focus size={20}/></button>
+  </nav>
+  {faceOn&&<Suspense fallback={<p className="toast">Chargement de la caméra locale…</p>}><FaceCamera onMove={onFace} onClose={()=>{setFaceOn(false);setFace(null);}}/></Suspense>}
+  <p className="toast" role="status">{status||(!ready?"Ouverture de la mémoire locale…":"")}</p>
+  {composer&&<Composer at={composer} onClose={()=>setComposer(null)} onMake={item=>{if(commit({type:"place",item})){if(Math.abs(project(item.at,angle)[3]-slice)>1)locate(item);setComposer(null);setStatus(local?"Création déposée.":"Création déposée pour cette session.");}}}/>}
+  {gatherAt&&<Modal title="Une constellation, pour un moment" onClose={()=>setGatherAt(null)}>
+   <p>Choisis trois membres représentés. Ils pourront se séparer ou rejoindre d’autres triangles. Aucune présence autonome n’est simulée.</p>
+   <div className="members">{MEMBERS.map(m=><button key={m} aria-pressed={members.includes(m)} onClick={()=>setMembership(m)}>{m}</button>)}</div>
+   <button className="primary" disabled={members.length!==3} onClick={()=>{
+    if(commit({type:"gather",group:{id:crypto.randomUUID(),at:gatherAt,members:members as Group["members"],opened:Date.now()}})){setGatherAt(null);setStatus("Constellation formée.");}
+   }}>Former le triangle</button>
+  </Modal>}
+  {selected&&<Modal title={selected.title} onClose={()=>setSelection(null)}>
+   <p className="hint">Signature : {selected.author} · Dépôt manuel</p>
+   <div className="media"><CreationContent item={selected}/></div>
+   <div className="row"><button onClick={()=>{locate(selected);setSelection(null);}}>Retrouver dans le volume</button><button onClick={()=>{setSelection(null);enterAim("move",selected.id);}}>Déplacer</button><button onClick={()=>void share(selected)}>Partager le fichier</button></div>
+  </Modal>}
+  {chosenGroup&&<Modal title="Constellation temporaire" onClose={()=>setGroupSelection(null)}>
+   <p>{chosenGroup.members.join(" · ")}</p><p className="hint">Assemblage manuel de trois membres représentés.</p>
+   <button onClick={()=>{commit({type:"disperse",id:chosenGroup.id});setGroupSelection(null);}}>Dissoudre le triangle</button>
+  </Modal>}
+  {library&&<Modal title="Retrouver une création" onClose={()=>setLibrary(false)}>
+   <p className="hint">Obtenu depuis ce navigateur uniquement. Un fichier importé garde sa signature et sa position.</p>
+   {space.items.length===0&&<p>Aucun dépôt pour l’instant.</p>}
+   <ul className="collection">{space.items.map(item=><li key={item.id}><button onClick={()=>{setLibrary(false);setSelection(item.id);}}>{item.title}<small>{item.author}</small></button></li>)}</ul>
+   <label className="import">Importer une création Sub Rosa<input type="file" accept=".json,application/json" onChange={e=>void bring(e)}/></label>
+  </Modal>}
+  {help&&<Modal title="Habiter le volume" onClose={()=>setHelp(false)}>
+   <p>Glisse pour tourner, fais un geste à deux doigts ou utilise la molette pour approcher. Deux doigts ou le clic droit permettent de déplacer le centre de la vue. Au clavier : flèches ou ZQSD ; espace pour monter.</p>
+   <p>Pour déposer, vise le losange puis ajuste la profondeur. Avec « Coordonnées », tu peux viser un point précis en X, Y, Z et W. Le bouton orbital ouvre les voisinages en 4D.</p>
+   <p>La caméra du visage est facultative. Le suivi se fait ici, sans enregistrer ni envoyer d’images. Les créations et constellations sont mémorisées dans ce navigateur. Les neuf EA sont représentés, pas connectés.</p>
+  </Modal>}
+ </main>;
+}

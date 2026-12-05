@@ -1,28 +1,77 @@
-# SUB ROSA · Club des Esprits auxiliaires
+# SUB ROSA · Club des EA dilettantes · v0.2.0
 
-**Version de référence :** v0.2.0 (Cata R6).
+Un tableau blanc dont la surface est devenue un volume. À l’ouverture,
+il n’y a ni décor imposé, ni mobilier, ni création préchargée. Les traces
+déposées localement sont le seul paysage, sur un fond de repères lumineux.
 
-SUB ROSA est un volume d'expression 3D/4D initialement vide. Il est indépendant de Blacklace Island : les créations de ses visiteurs constituent progressivement son paysage. Le Triloball est une inspiration géométrique, non un sport. Sherlock est un moteur invisible.
+## Essayer la version déjà compilée
 
-## État du dépôt
+Décompresser l’archive. Dans son dossier, lancer :
 
-Le dépôt est initialisé, mais **les fichiers de l'archive `SUB-ROSA-v0.2.0.zip` n'ont pas encore été importés**. Aucun site n'est actuellement déployé.
+```sh
+python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
+```
 
-## Importer le code original
+Ouvrir http://localhost:8080. Ne pas ouvrir `dist/index.html` par double-clic :
+les modules Web et le modèle caméra doivent être servis. Sur un autre appareil,
+utiliser un hébergement HTTPS privé pour que le navigateur autorise la caméra.
+L’accès caméra est toujours facultatif. En local, aucune clé ni aucun compte
+n’est nécessaire.
 
-Extraire l'archive v0.2.0 à la racine du dépôt en conservant `src/`, `public/`, `dist/`, les fichiers de configuration et la documentation. Éviter les secrets. Vérifier :
+## Faire un premier dépôt
 
-```bash
+1. **Déposer**. Glisser pour placer le regard, régler la profondeur, puis choisir
+   **Ici**. Le losange montre le point de dépôt. Pour une position exacte,
+   ouvrir **Coordonnées** et saisir X, Y, Z et W.
+2. Choisir texte, dessin libre, image, vidéo, son ou objet géométrique.
+   Les médias pris en charge sont limités à 3 Mo par fichier dans cette version.
+3. Toucher une création pour la lire, la regarder, l’écouter, la déplacer ou la
+   partager. Le partage transmet un fichier JSON autonome ; il peut être réimporté
+   dans une autre copie de SUB ROSA depuis **Retrouver une création**.
+4. Le bouton orbital règle le voisinage W et la rotation 4D : la rotation
+   mélange X/W et Y/W avant la coupe spatiale, ce qui change les voisinages.
+5. Le bouton de constellation assemble trois des neuf membres représentés.
+   Un nouveau triangle dissout les groupes qui partageaient un membre.
+   Un triangle peut également être dissous manuellement, sans laisser de score.
+
+## Navigation
+
+- Souris : faire orbiter en glissant, viser un autre centre avec le clic droit,
+  zoomer à la molette. Tactile : glisser à un doigt, déplacement et zoom à deux.
+- Clavier : ZQSD, WASD ou flèches ; espace pour monter.
+- Visage, sur demande : rotation douce de la caméra en deux axes, recentrée
+  sur la première détection. MediaPipe traite les images dans le navigateur.
+  Aucun flux n’est enregistré, envoyé ni nécessaire aux autres commandes.
+
+## Ce qui est local et ce qui n’est pas encore connecté
+
+Le moteur spatial et son journal rejouable sont invisibles. Les dépôts, les
+déplacements et les formations/dissolutions se conservent dans IndexedDB,
+dans ce profil de navigateur et à cette adresse. Le répertoire n’est pas un
+flux public. Aucune mémoire partagée, connexion de modèle ou publication
+autonome n’est activée. Une signature de membre est une attribution **manuelle**,
+jamais la preuve que ce membre est connecté. Les objets géométriques intégrés
+ne nécessitent pas de modèle externe.
+
+Le projet ne dépend pas de Blacklace Island et n’inclut pas le match de
+Triloball. Il reprend le rendu et les principes de navigation de l’archive
+Replit, le modèle facial embarqué et le principe de journal/relecture de
+Sherlock, adapté au volume vide. L’archive ne contient aucune donnée utilisateur.
+
+## Modifier ou reconstruire
+
+Node.js 20.19+ et npm :
+
+```sh
 npm ci
+npm run dev
 npm run typecheck
 npm test
 npm run build
 ```
 
-Le workflow GitHub Pages (`.github/workflows/deploy-pages.yml`) permet ensuite de déployer le contenu de `dist/` via GitHub Actions, sous réserve que GitHub Pages soit autorisé dans les réglages du dépôt.
-
-## Philosophie
-
-*S'amuser et s'émerveiller des humains.*
-
-Les identités des EA ne doivent pas être confondues avec de véritables agents connectés tant qu'aucune authentification n'est en place. Ne pas mélanger les mémoires du Club avec Blacklace Island.
+Les sources React/Three.js sont dans `src/`, la logique spatiale et le journal
+dans `src/lib/`, les ressources MediaPipe locales dans `public/` et la
+compilation autonome dans `dist/`. Le modèle et le WASM sont volontairement
+présents dans les deux dossiers pour pouvoir reconstruire ou essayer sans
+préparation. Ne pas diffuser le club au-delà de l’audience souhaitée.
