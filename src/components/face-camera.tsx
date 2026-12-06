@@ -7,6 +7,7 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
   const [preview,setPreview]=useState(false),[panel,setPanel]=useState(false);
   const indicator=useRef<HTMLButtonElement>(null);
   const [status, setStatus] = useState<"starting" | "live" | "error">("starting");
+  const [hasFace,setHasFace]=useState(false);
   const [message, setMessage] = useState("Initialisation locale de la navigation gestuelle…");
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -59,6 +60,7 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
             const left=result.faceLandmarks?.[0]?.[33], right=result.faceLandmarks?.[0]?.[263];
             const m=result.facialTransformationMatrixes?.[0]?.data;
             if (nose && left && right && m && m.length===16) {
+              setHasFace(true);
               const yaw=Math.atan2(m[8],m[10]);
               const pitch=Math.atan2(-m[9],Math.hypot(m[8],m[10]));
               const depth=Math.abs(m[14]);
@@ -71,6 +73,7 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
               smooth=smoothHeadPose(smooth,target);
               onMove(smooth);
             } else {
+              setHasFace(false);
               smooth=[0,0,0];
               onMove(null);
             }
@@ -99,15 +102,15 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
   const visible=panel&&preview;
   return (
     <div className="camera-control" onKeyDown={e=>{if(e.key==="Escape"&&panel){e.stopPropagation();setPanel(false);indicator.current?.focus();}}}>
-      <button ref={indicator} className="icon quiet-icon camera-indicator" data-state={status} title={label} aria-label={label+" : réglages"} aria-expanded={panel} aria-controls="camera-settings" onClick={()=>setPanel(v=>!v)}>
+      <button ref={indicator} className="icon quiet-icon camera-indicator" data-state={status==="live"&&!hasFace?"looking":status} title={status==="live"&&!hasFace?"Caméra active, visage non détecté":label} aria-label={label+" : réglages"} aria-expanded={panel} aria-controls="camera-settings" onClick={()=>setPanel(v=>!v)}>
         {status==="error"?<VideoOff size={17}/>:<Camera size={17}/>}<span aria-hidden="true" className="status-dot"/>
       </button>
       <span className="sr-only" role="status">{label}</span>
       <section id="camera-settings" className={panel?"camera-panel":"camera-panel camera-hidden"} aria-label="Réglages de la caméra" aria-hidden={!panel}>
-        {panel&&<><div className="card-topline"><strong>{label}</strong><button className="icon quiet-icon" onClick={()=>setPreview(v=>!v)} disabled={status==="error"} aria-label={preview?"Masquer la vidéo":"Afficher la vidéo"}>{preview?<EyeOff size={16}/>:<Eye size={16}/>}</button></div><p>{message}</p><button onClick={onClose}>Désactiver la caméra</button></>}
-        <video ref={videoRef} className={visible?"camera-preview":"camera-preview sr-only"} muted playsInline />
+        {panel&&<><div className="card-topline"><strong>{label}</strong><button className="icon quiet-icon" onClick={()=>setPreview(v=>!v)} disabled={status==="error"} aria-label={preview?"Masquer la vidéo":"Afficher la vidéo"}>{preview?<EyeOff size={16}/>:<Eye size={16}/>}</button></div><p>{status==="live"&&!hasFace?"Caméra active. Place ton visage dans le champ de la caméra.":message}</p><button onClick={onClose}>Désactiver la caméra</button></>}
         {visible&&<p className="mini-label">Traitement local · aucun flux envoyé.</p>}
       </section>
+      <video ref={videoRef} className={visible?"camera-preview camera-live-preview":"camera-feed"} muted autoPlay playsInline aria-hidden="true" />
     </div>
   );
 }
