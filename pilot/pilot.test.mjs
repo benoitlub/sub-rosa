@@ -11,7 +11,7 @@ const jwk=await crypto.subtle.exportKey("jwk",privateKey.publicKey);
 const key=async kid=>kid==="test"?jwk:null;
 const b64=data=>Buffer.from(data).toString("base64url");
 const claims=(repository,repository_id)=>({iss:"https://token.actions.githubusercontent.com",aud:"sub-rosa-ea-pilot",exp:now+300,iat:now,nbf:now,
-  event_name:"push",ref:"refs/heads/main",repository,repository_id,sub:"repo:"+repository+":ref:refs/heads/main",
+  repository_owner_id:"188167804",event_name:"push",ref:"refs/heads/main",repository,repository_id,sub:"repo:"+repository+":ref:refs/heads/main",
   workflow_ref:repository+"/.github/workflows/sub-rosa-pilot.yml@refs/heads/main"});
 const c=claims("benoitlub/clochette-lite","1262837216"),g=claims("benoitlub/poulpe-fiction","1290832352");
 async function token(p){
@@ -23,11 +23,12 @@ const check=header=>identity(header,key,now);
 test("cryptographic binding to two specific repositories and only the permitted main workflow",async()=>{
   assert.equal(await check(await token(c)),"Clochette");
   assert.equal(await check(await token(g)),"Gérard");
+  assert.equal(await check(await token({...c,sub:"repo:benoitlub@188167804/clochette-lite@1262837216:ref:refs/heads/main"})),"Clochette");
   const valid=await token(c);
   const tampered=valid.split(".");
   tampered[1]=b64(JSON.stringify(g));
   assert.equal(await check(tampered.join(".")),null);
-  for (const change of [{repository_id:"1"},{aud:"anything"},{exp:now},{event_name:"pull_request_target"},
+  for (const change of [{repository_id:"1"},{repository_owner_id:"1"},{aud:"anything"},{exp:now},{event_name:"pull_request_target"},
     {ref:"refs/heads/feature"},{workflow_ref:"benoitlub/clochette-lite/.github/workflows/other.yml@refs/heads/main"},{iss:"https://other.invalid"}]) {
     assert.equal(await check(await token({...c,...change})),null);
   }
