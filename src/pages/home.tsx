@@ -3,7 +3,7 @@ import {Billboard,Line,OrbitControls,Stars} from "@react-three/drei";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
 import type {ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent, ReactNode} from "react";
 import * as T from "three";
-import {Aperture,Camera,Focus,Orbit,Plus,Users,X} from "lucide-react";
+import {Aperture,Camera,ChevronDown,ChevronUp,CircleHelp,Ellipsis,Eye,EyeOff,Orbit,Plus,Search,Users,X} from "lucide-react";
 import {apply,AUTHOR_NAMES,exportCreation,importCreation,initialSpace,MAX_FILE,MEMBERS,MIME,neighborhood,project,readCreation,replay,unproject,validPosition} from "@/lib/sherlock-space";
 import type {Author,Creation,Event,Group,Member,Shape,Space,Vec3,Vec4} from "@/lib/sherlock-space";
 import {events,record} from "@/lib/space-store";
@@ -291,12 +291,22 @@ export default function Home(){
  const [composer,setComposer]=useState<Vec4|null>(null),[gatherAt,setGatherAt]=useState<Vec4|null>(null),[members,setMembers]=useState<Member[]>([]);
  const [selection,setSelection]=useState<string|null>(null),[groupSelection,setGroupSelection]=useState<string|null>(null),[library,setLibrary]=useState(false);
  const [help,setHelp]=useState(false),[contemplate,setContemplate]=useState(false);
+ const [more,setMore]=useState(false);
+ const dock=useRef<HTMLElement>(null),moreButton=useRef<HTMLButtonElement>(null);
+ useEffect(()=>{
+  if(!more)return;
+  const outside=(e:PointerEvent)=>{if(e.target instanceof Node&&!dock.current?.contains(e.target))setMore(false);};
+  const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"){setMore(false);moreButton.current?.focus();}};
+  document.addEventListener("pointerdown",outside);document.addEventListener("keydown",escape);
+  return()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",escape);};
+ },[more]);
  const cursor=useRef<Vec3>([0,0,1]),jumpNumber=useRef(0);
  const labels=useRef(new Map<string, HTMLButtonElement>());
  const bindLabel=(id:string,node:HTMLButtonElement|null)=>{if(node)labels.current.set(id,node);else labels.current.delete(id);};
  const selected=space.items.find(item=>item.id===selection),chosenGroup=space.groups.find(g=>g.id===groupSelection);
  const updateCursor=useCallback((p:Vec3)=>{cursor.current=p;},[]);
  const onFace=useCallback((p:[number,number,number]|null)=>setFace(p),[]);
+ const stopFace=()=>{setFaceOn(false);setFace(null);};
  useEffect(()=>{
   let running=true;events().then(list=>{if(running){live.current=replay(list);setSpace(live.current);setReady(true);}}).catch(()=>{
    if(running){setLocal(false);setReady(true);setStatus("Stockage indisponible : les dépôts ne dureront que cette session.");}
@@ -357,8 +367,12 @@ export default function Home(){
    </button>)}
    {space.groups.map(group=><button key={group.id} ref={node=>bindLabel("group:"+group.id,node)} hidden className="exhibit group-mark" onClick={()=>openGroup(group.id)}>Constellation</button>)}
   </div>
-  <header className="top" style={{visibility:contemplate?"hidden":"visible"}}><div className="brand"><Aperture width={19}/><span>SUB ROSA<small>Club des EA dilettantes</small></span></div>
-   <button className="icon" aria-label="Aide à la navigation" onClick={()=>setHelp(true)}>?</button>
+  <header className="top">
+   <div className="brand" hidden={contemplate}><Aperture width={19} aria-hidden="true"/><span>SUB ROSA<small>Club des EA dilettantes</small></span></div>
+   <div className="top-actions">
+    {faceOn&&<Suspense fallback={<span className="camera-loading" role="status">Activation caméra…</span>}><FaceCamera onMove={onFace} onClose={stopFace}/></Suspense>}
+    <button className="icon quiet-icon" title={contemplate?"Afficher les commandes":"Masquer les commandes"} aria-label="Mode contemplation" aria-pressed={contemplate} disabled={!!aim} onClick={()=>{setMore(false);setLayers(false);setContemplate(!contemplate);}}>{contemplate?<EyeOff size={19}/>:<Eye size={19}/>}</button>
+   </div>
   </header>
   {!contemplate&&space.items.length===0&&space.groups.length===0&&!aim&&!composer&&<div className="invitation"><h1>De la place pour l’inattendu.</h1><p>Une phrase, un trait, un son. Le paysage commence avec ce que tu y laisses.</p></div>}
   {aim&&<section className="aim" aria-label={placementNote}>
@@ -368,23 +382,26 @@ export default function Home(){
    <div className="numbers">{["X","Y","Z","W"].map((axis,i)=><label key={axis}>{axis}<input type="number" step="any" min="-100000" max="100000" value={coords[i]??""} onChange={e=>setCoords(prev=>prev.map((x,j)=>j===i?e.target.value:x))}/></label>)}</div>}
    <div className="row"><button onClick={()=>setAim(null)}>Annuler</button><button onClick={()=>{if(!exact)setCoords(position().map(n=>n.toFixed(2)));setExact(!exact);}}>{exact?"Viser":"Coordonnées"}</button><button className="primary" onClick={confirmAim}>Ici</button></div>
   </section>}
-  {layers&&!aim&&<section className="layer" aria-label="Navigation dans la quatrième dimension">
+  {layers&&!aim&&!contemplate&&<section className="layer" aria-label="Navigation dans la quatrième dimension">
    <p>Les axes tournent. Des créations lointaines deviennent voisines.</p>
    <label>Voisinage W <input type="number" step=".5" value={slice} onChange={e=>setSlice(Math.max(-100000,Math.min(100000,+e.target.value||0)))}/></label>
    <label>Rotation 4D <input type="range" min={-3.142} max={3.142} step={.02} value={angle} onChange={e=>setAngle(+e.target.value)}/></label>
    <div className="row"><button onClick={()=>{setSlice(0);setAngle(0);}}>Revenir à W = 0</button><button onClick={()=>setLayers(false)}>Fermer</button></div>
   </section>}
-  <button style={{position:"fixed",right:16,top:65,zIndex:20}} className="icon" aria-label="Mode contemplation" aria-pressed={contemplate} onClick={()=>setContemplate(!contemplate)}><Aperture size={19}/></button><nav className="tools" style={{visibility:contemplate?"hidden":"visible"}} aria-label="Gestes du club">
-   <button className="primary" disabled={!ready||!!aim} onClick={()=>enterAim("creation")}><Plus size={19}/> <span>Déposer</span></button>
-   <button className="icon" disabled={!ready||!!aim} title="Constellation" aria-label="Former une constellation" onClick={()=>enterAim("group")}><Users size={20}/></button>
-   <button className="icon" disabled={!!aim} title="Voisinages 4D" aria-label="Voisinages 4D" aria-pressed={layers} onClick={()=>setLayers(!layers)}><Orbit size={20}/></button>
-   <button className="icon" title="Suivi du visage" aria-label="Suivi du visage" aria-pressed={faceOn} onClick={()=>{setFaceOn(!faceOn);setFace(null);}}><Camera size={19}/></button>
-   <button className="icon" disabled={!!aim} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>setLibrary(true)}><Focus size={20}/></button>
-  </nav>
-  <div style={{position:"fixed",right:16,bottom:100,zIndex:20,display:"flex",flexDirection:"column",gap:8}}>
-   {([1,-1] as const).map(dir=><button key={dir} className="icon" style={{touchAction:"none"}} aria-label={dir===1?"Avancer (maintenir)":"Reculer (maintenir)"} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setTravel(dir);}} onPointerUp={()=>setTravel(0)} onPointerCancel={()=>setTravel(0)} onLostPointerCapture={()=>setTravel(0)} onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();setTravel(dir);}}} onKeyUp={()=>setTravel(0)} onBlur={()=>setTravel(0)}>{dir===1?"↑":"↓"}</button>)}
-  </div>
-  {faceOn&&<Suspense fallback={<p className="toast">Chargement de la caméra locale…</p>}><FaceCamera onMove={onFace} onClose={()=>{setFaceOn(false);setFace(null);}}/></Suspense>}
+  {!contemplate&&<nav ref={dock} className="tools" aria-label="Gestes du club">
+   <button className="primary deposit" disabled={!ready||!!aim} onClick={()=>{setMore(false);enterAim("creation");}}><Plus size={19} aria-hidden="true"/> <span>Déposer</span></button>
+   <button className="icon quiet-icon" disabled={!!aim} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>{setMore(false);setLibrary(true);}}><Search size={19}/></button>
+   <button ref={moreButton} className="icon quiet-icon" disabled={!!aim} title="Autres commandes" aria-label="Autres commandes" aria-expanded={more} aria-controls={more?"club-commands":undefined} onClick={()=>setMore(!more)}><Ellipsis size={22}/></button>
+   {more&&<div id="club-commands" className="command-panel" aria-label="Autres commandes">
+    <button disabled={!ready} onClick={()=>{setMore(false);enterAim("group");}}><Users size={18} aria-hidden="true"/> Former une constellation</button>
+    <button aria-pressed={layers} onClick={()=>{setMore(false);setLayers(!layers);}}><Orbit size={18} aria-hidden="true"/> Voisinages 4D</button>
+    <button onClick={()=>{setMore(false);if(faceOn)stopFace();else setFaceOn(true);}}><Camera size={18} aria-hidden="true"/>{faceOn?"Désactiver le suivi du visage":"Activer le suivi du visage"}</button>
+    <button onClick={()=>{setMore(false);setHelp(true);}}><CircleHelp size={18} aria-hidden="true"/> Aide à la navigation</button>
+   </div>}
+  </nav>}
+  {!aim&&!layers&&!more&&<div className={contemplate?"travel-controls travel-quiet":"travel-controls"} role="group" aria-label="Déplacement">
+   {([1,-1] as const).map(dir=><button key={dir} className="icon quiet-icon" title={dir===1?"Maintenir pour avancer":"Maintenir pour reculer"} aria-label={dir===1?"Avancer (maintenir)":"Reculer (maintenir)"} data-travelling={travel===dir} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setTravel(dir);}} onPointerUp={()=>setTravel(0)} onPointerCancel={()=>setTravel(0)} onLostPointerCapture={()=>setTravel(0)} onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();setTravel(dir);}}} onKeyUp={()=>setTravel(0)} onBlur={()=>setTravel(0)}>{dir===1?<ChevronUp size={19}/>:<ChevronDown size={19}/>}</button>)}
+  </div>}
   <p className="toast" role="status">{status||(!ready?"Ouverture de la mémoire locale…":"")}</p>
   {composer&&<Composer at={composer} onClose={()=>setComposer(null)} onMake={item=>{if(commit({type:"place",item})){if(Math.abs(project(item.at,angle)[3]-slice)>1)locate(item);setComposer(null);setStatus(local?"Création déposée.":"Création déposée pour cette session.");}}}/>}
   {gatherAt&&<Modal title="Une constellation, pour un moment" onClose={()=>setGatherAt(null)}>
@@ -411,7 +428,7 @@ export default function Home(){
   </Modal>}
   {help&&<Modal title="Habiter le volume" onClose={()=>setHelp(false)}>
    <p>Glisse pour tourner, fais un geste à deux doigts ou utilise la molette pour approcher. Deux doigts ou le clic droit permettent de déplacer le centre de la vue. Au clavier : flèches ou ZQSD ; espace pour monter.</p>
-   <p>Pour déposer, vise le losange puis ajuste la profondeur. Avec « Coordonnées », tu peux viser un point précis en X, Y, Z et W. Le bouton orbital ouvre les voisinages en 4D.</p>
+   <p>Pour déposer, vise le losange puis ajuste la profondeur. Avec « Coordonnées », tu peux viser un point précis en X, Y, Z et W. Les voisinages 4D, les constellations et la caméra sont dans le menu « … ».</p>
    <p>La caméra du visage est facultative. Le suivi se fait ici, sans enregistrer ni envoyer d’images. Les créations et constellations sont mémorisées dans ce navigateur. Les neuf EA sont représentés, pas connectés.</p>
   </Modal>}
  </main>;

@@ -1,9 +1,10 @@
 import {useEffect,useRef,useState} from "react";
 import {MathUtils} from "three";
-import {X,Eye,EyeOff} from "lucide-react";
+import {Camera,Eye,EyeOff,VideoOff} from "lucide-react";
 export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, number, number] | null) => void; onClose: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [preview,setPreview]=useState(false);
+  const [preview,setPreview]=useState(false),[panel,setPanel]=useState(false);
+  const indicator=useRef<HTMLButtonElement>(null);
   const [status, setStatus] = useState<"starting" | "live" | "error">("starting");
   const [message, setMessage] = useState("Initialisation locale de la navigation gestuelle…");
   useEffect(() => {
@@ -93,13 +94,19 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
       onMove(null);
     };
   }, [onMove]);
+  const label=status==="live"?"Caméra active":status==="error"?"Caméra indisponible":"Activation de la caméra";
+  const visible=panel&&preview;
   return (
-    <section className="camera-panel" aria-label="Navigation caméra" style={preview||status==="error"?undefined:{width:"auto",maxWidth:"calc(100vw - 24px)",padding:"6px 9px"}}>
-      <div className="card-topline"><span className="tiny-tag" role="status">{status==="live"?"Caméra active":status==="error"?"Caméra indisponible":"Initialisation…"}</span><button className="modal-close" onClick={()=>setPreview(v=>!v)} aria-label={preview?"Masquer la vidéo sans arrêter le suivi":"Afficher la vidéo"}>{preview?<EyeOff size={15}/>:<Eye size={15}/>}</button><button className="modal-close" onClick={onClose} aria-label="Désactiver la caméra"><X size={15} /></button></div>
-      {(preview||status==="error")&&<p className="camera-copy">{message}</p>}
-      <video ref={videoRef} className="camera-preview" muted playsInline style={preview?undefined:{position:"absolute",width:1,height:1,opacity:0,pointerEvents:"none"}} />
-       {preview&&<div className="mini-label" style={{ marginTop: 9 }}>{status === "live" ? "Traitement local · aucun flux envoyé" : status === "error" ? "Caméra non active" : "Chargement du modèle local"}</div>}
-    </section>
+    <div className="camera-control" onKeyDown={e=>{if(e.key==="Escape"&&panel){e.stopPropagation();setPanel(false);indicator.current?.focus();}}}>
+      <button ref={indicator} className="icon quiet-icon camera-indicator" data-state={status} title={label} aria-label={label+" : réglages"} aria-expanded={panel} aria-controls="camera-settings" onClick={()=>setPanel(v=>!v)}>
+        {status==="error"?<VideoOff size={17}/>:<Camera size={17}/>}<span aria-hidden="true" className="status-dot"/>
+      </button>
+      <span className="sr-only" role="status">{label}</span>
+      <section id="camera-settings" className={panel?"camera-panel":"camera-panel camera-hidden"} aria-label="Réglages de la caméra" aria-hidden={!panel}>
+        {panel&&<><div className="card-topline"><strong>{label}</strong><button className="icon quiet-icon" onClick={()=>setPreview(v=>!v)} disabled={status==="error"} aria-label={preview?"Masquer la vidéo":"Afficher la vidéo"}>{preview?<EyeOff size={16}/>:<Eye size={16}/>}</button></div><p>{message}</p><button onClick={onClose}>Désactiver la caméra</button></>}
+        <video ref={videoRef} className={visible?"camera-preview":"camera-preview sr-only"} muted playsInline />
+        {visible&&<p className="mini-label">Traitement local · aucun flux envoyé.</p>}
+      </section>
+    </div>
   );
 }
-
