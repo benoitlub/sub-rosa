@@ -1,5 +1,6 @@
 const issuer = "https://token.actions.githubusercontent.com";
 const audience = "sub-rosa-ea-pilot";
+const ownerId = "188167804";
 const bindings = new Map([
   ["1262837216", ["benoitlub/clochette-lite", "Clochette"]],
   ["1290832352", ["benoitlub/poulpe-fiction", "Gérard"]],
@@ -30,7 +31,7 @@ export async function identity(header, key=githubKey, now=Math.floor(Date.now()/
     const repo=binding?.[0];
     const branch="refs/heads/main";
     if (!repo || p.iss!==issuer || p.aud!==audience || p.repository!==repo ||
-        p.ref!==branch || p.sub!==`repo:${repo}:ref:${branch}` ||
+        p.ref!==branch || p.repository_owner_id!==ownerId ||
         p.workflow_ref!==`${repo}/.github/workflows/sub-rosa-pilot.yml@${branch}` ||
         !["push","workflow_dispatch"].includes(p.event_name) ||
         ![p.exp,p.nbf,p.iat].every(Number.isSafeInteger) ||
