@@ -1,4 +1,5 @@
-import {smoothHeadPose} from "@/lib/head-response";
+import {saveFaceTracking,smoothHeadPose} from "@/lib/head-response";
+import type {FaceLandmarker} from "@mediapipe/tasks-vision";
 import {useEffect,useRef,useState} from "react";
 import {MathUtils} from "three";
 import {Camera,Eye,EyeOff,VideoOff} from "lucide-react";
@@ -11,18 +12,34 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
   const [message, setMessage] = useState("Initialisation locale de la navigation gestuelle…");
   useEffect(() => {
     let stream: MediaStream | null = null;
-    let landmarker: { detectForVideo: (video: HTMLVideoElement, time: number) => { faceLandmarks?: { x: number; y: number; z: number }[][]; facialTransformationMatrixes?: {data:number[]}[] }; close: () => void } | null = null;
+    let landmarker: FaceLandmarker | null = null;
+    let rebuildOnCPU: (() => Promise<FaceLandmarker>) | null = null;
+    let lastVideoTime = -1;
     let frame = 0;
     let active = true;
     let lastDetectionAt = 0;
     let smooth: [number, number, number] = [0, 0, 0];
     let center: [number, number, number] | null = null;
     const dead=(v:number)=>Math.sign(v)*Math.max(0,Math.abs(v)-.12)/.88;
+    const resumeVideo = () => {
+      if (active && !document.hidden && videoRef.current?.paused && videoRef.current.srcObject) {
+        void videoRef.current.play().catch(() => undefined);
+      }
+    };
+    document.addEventListener("visibilitychange", resumeVideo);
+    window.addEventListener("pageshow", resumeVideo);
+    const fail = (message: string) => {
+      if (!active) return;
+      stream?.getTracks().forEach((track) => track.stop());
+      onMove(null); setHasFace(false); setStatus("error"); setMessage(message);
+    };
     const start = async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640, height: 360 }, audio: false });
         if (!active) { stream.getTracks().forEach((track) => track.stop()); return; }
         if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
+        if (!active) return;
+        saveFaceTracking(true);
         const vision = await import("@mediapipe/tasks-vision");
         const asset = (path: string) => new URL(import.meta.env.BASE_URL + path, document.baseURI).href;
         const files = await vision.FilesetResolver.forVisionTasks(asset("mediapipe/wasm"), false);
@@ -33,15 +50,17 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
           outputFaceBlendshapes: false,
           outputFacialTransformationMatrixes: true,
         } as const;
+        const cpu = () => vision.FaceLandmarker.createFromOptions(files, {
+          ...options, baseOptions: { ...options.baseOptions, delegate: "CPU" },
+        });
         try {
           landmarker = await vision.FaceLandmarker.createFromOptions(files, options);
+          rebuildOnCPU = cpu;
         } catch {
-          landmarker = await vision.FaceLandmarker.createFromOptions(files, {
-            ...options,
-            baseOptions: { ...options.baseOptions, delegate: "CPU" },
-          });
+          if (!active) return;
+          landmarker = await cpu();
         }
-        if (!active) { landmarker.close(); return; }
+        if (!active) { landmarker.close(); landmarker = null; return; }
         setStatus("live");
         setMessage("Tourne légèrement la tête pour explorer le cadrage. Maintiens les flèches pour avancer ou reculer.");
         const track = () => {
@@ -49,12 +68,26 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
           if (!active) return;
           if (!video || video.readyState < 2 || !landmarker) { frame = requestAnimationFrame(track); return; }
           const now = performance.now();
-          if (now - lastDetectionAt > 55) {
+          if (video.currentTime !== lastVideoTime && now - lastDetectionAt > 55) {
             lastDetectionAt = now;
+            lastVideoTime = video.currentTime;
             let result;
             try { result = landmarker.detectForVideo(video, now); } catch {
-              stream?.getTracks().forEach((track) => track.stop());
-              onMove(null); setStatus("error"); setMessage("Suivi indisponible. Tu peux toujours glisser pour naviguer."); return;
+              const restore = rebuildOnCPU;
+              rebuildOnCPU = null;
+              if (!restore) {
+                fail("Suivi indisponible. Tu peux toujours glisser pour naviguer.");
+                return;
+              }
+              try { landmarker.close(); } catch { /* A lost GPU context may already be closed. */ }
+              landmarker = null;
+              setHasFace(false); onMove(null);
+              void restore().then(next => {
+                if (!active) { next.close(); return; }
+                landmarker = next; lastVideoTime = -1;
+                frame = requestAnimationFrame(track);
+              }).catch(() => fail("Suivi indisponible. Tu peux toujours glisser pour naviguer."));
+              return;
             }
             const nose = result.faceLandmarks?.[0]?.[1];
             const left=result.faceLandmarks?.[0]?.[33], right=result.faceLandmarks?.[0]?.[263];
@@ -82,18 +115,21 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
         };
         frame = requestAnimationFrame(track);
       } catch (error) {
-        stream?.getTracks().forEach((track) => track.stop());
-        setStatus("error");
-        setMessage(error instanceof Error && error.name === "NotAllowedError"
-          ? "Accès refusé. Autorisez la caméra ou fermez ce panneau pour reprendre les commandes classiques."
+        if (!active) return;
+        const denied = error instanceof Error && error.name === "NotAllowedError";
+        if (denied) saveFaceTracking(false);
+        fail(denied
+          ? "Accès refusé. Autorise la caméra dans le navigateur, puis désactive et réactive le suivi."
           : "Navigation faciale indisponible sur cet appareil. Le pointeur et le clavier restent actifs.");
       }
     };
     void start();
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", resumeVideo);
+      window.removeEventListener("pageshow", resumeVideo);
       cancelAnimationFrame(frame);
-      landmarker?.close();
+      try { landmarker?.close(); } catch { /* The renderer may have already lost its context. */ }
       stream?.getTracks().forEach((track) => track.stop());
       onMove(null);
     };
