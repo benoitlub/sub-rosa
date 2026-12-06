@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { identity } from "./identity.mjs";
+import { createGateway } from "./worker.mjs";
+
+const now=1800000000;
+const privateKey=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+const jwk=await crypto.subtle.exportKey("jwk",privateKey.publicKey);
+const key=async kid=>kid==="test"?jwk:null;
+const b64=data=>Buffer.from(data).toString("base64url");
+const claims=(repository,repository_id)=>({iss:"https://token.actions.githubusercontent.com",aud:"sub-rosa-ea-pilot",exp:now+300,iat:now,nbf:now,
+  event_name:"push",ref:"refs/heads/main",repository,repository_id,sub:"repo:"+repository+":ref:refs/heads/main",
+  workflow_ref:repository+"/.github/workflows/sub-rosa-pilot.yml@refs/heads/main"});
+const c=claims("benoitlub/clochette-lite","1262837216"),g=claims("benoitlub/poulpe-fiction","1290832352");
+async function token(p){
+  const first=b64(JSON.stringify({alg:"RS256",kid:"test"}))+"."+b64(JSON.stringify(p));
+  const signed=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",privateKey.privateKey,new TextEncoder().encode(first));
+  return "Bearer "+first+"."+b64(new Uint8Array(signed));
+}
+const check=header=>identity(header,key,now);
+test("cryptographic binding to two specific repositories and only the permitted main workflow",async()=>{
+  assert.equal(await check(await token(c)),"Clochette");
+  assert.equal(await check(await token(g)),"Gérard");
+  const valid=await token(c);
+  const tampered=valid.split(".");
+  tampered[1]=b64(JSON.stringify(g));
+  assert.equal(await check(tampered.join(".")),null);
+  for (const change of [{repository_id:"1"},{aud:"anything"},{exp:now},{event_name:"pull_request_target"},
+    {ref:"refs/heads/feature"},{workflow_ref:"benoitlub/clochette-lite/.github/workflows/other.yml@refs/heads/main"},{iss:"https://other.invalid"}]) {
+    assert.equal(await check(await token({...c,...change})),null);
+  }
+});
+test("both clients share the same private journal without forged authors",async()=>{
+  const sql=new DatabaseSync(":memory:");
+  sql.exec(readFileSync(new URL("./schema.sql",import.meta.url),"utf8"));
+  const db={prepare(q){const stmt=sql.prepare(q);const wrapped=(args)=>({first:async()=>stmt.get(...args),
+    all:async()=>({results:stmt.all(...args)}),run:async()=>({meta:{last_row_id:Number(stmt.run(...args).lastInsertRowid)}})});
+    return {bind:(...args)=>wrapped(args),...wrapped([])};}};
+  try {
+    const gateway=createGateway(check,()=>now*1000),ca=await token(c),ga=await token(g);
+    async function request(path,auth,method="GET",payload){
+      const req=new Request("https://test.invalid"+path,{method,headers:{...(auth?{Authorization:auth}:{}),...(payload?{"content-type":"application/json"}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
+      return gateway.fetch(req,{DB:db});
+    }
+    assert.equal((await request("/health")).status,200);
+    assert.equal((await request("/events")).status,401);
+    assert.equal((await request("/presence")).status,401);
+    assert.equal((await request("/presence",ca,"POST")).status,200);
+    assert.equal((await request("/presence",ga,"POST")).status,200);
+    assert.equal((await (await request("/presence",ga)).json()).members.length,2);
+    const payload={title:"Fixture",text:"Fixture",at:[1,2,3,4]};
+    assert.equal((await request("/events",ca,"POST",{kind:"CREATE",payload:{...payload,author:"Gérard"}})).status,403);
+    assert.equal((await request("/events",ca,"POST",{kind:"CREATE",payload:{...payload,at:[1,2,3,100001]}})).status,400);
+    assert.equal((await request("/events",ca,"POST",{kind:"CREATE",payload})).status,201);
+    const response=await request("/events?after=0",ga);
+    assert.equal(response.headers.get("cache-control"),"private, no-store");
+    const result=await response.json();
+    assert.equal(result.actor,"Gérard");
+    assert.equal(result.events[0].payload.author,"Clochette");
+    assert.equal((await (await request("/events?after=1",ga)).json()).events.length,0);
+  } finally {sql.close();}
+});
