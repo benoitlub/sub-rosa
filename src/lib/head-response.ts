@@ -22,3 +22,15 @@ export function smoothHeadPose(previous: FacePose, target: FacePose): FacePose {
     previous[2] + (target[2] - previous[2]) * blend,
   ];
 }
+
+// The saved choice is opt-in only. Browser permissions still control the camera.
+const faceTrackingKey = "subrosa.face-tracking.v1";
+export function savedFaceTracking(): boolean {
+  try { return localStorage.getItem(faceTrackingKey) === "on"; } catch { return false; }
+}
+export function saveFaceTracking(enabled: boolean): void {
+  try {
+    if (enabled) localStorage.setItem(faceTrackingKey, "on");
+    else localStorage.removeItem(faceTrackingKey);
+  } catch { /* The current session still works if browser storage is blocked. */ }
+}

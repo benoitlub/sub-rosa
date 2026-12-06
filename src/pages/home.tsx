@@ -1,4 +1,4 @@
-import {headAngles,headBlend} from "@/lib/head-response";
+import {headAngles,headBlend,savedFaceTracking,saveFaceTracking} from "@/lib/head-response";
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
 import {Billboard,Line,OrbitControls,Stars} from "@react-three/drei";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
@@ -285,7 +285,7 @@ export default function Home(){
  const [angle,setAngle]=useState(0),[slice,setSlice]=useState(0),[layers,setLayers]=useState(false);
  const [travel,setTravel]=useState(0);
  useEffect(()=>{const stop=()=>setTravel(0);window.addEventListener('blur',stop);document.addEventListener('visibilitychange',stop);return()=>{window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',stop);};},[]);
- const [faceOn,setFaceOn]=useState(false),[face,setFace]=useState<[number,number,number]|null>(null);
+ const [faceOn,setFaceOn]=useState(savedFaceTracking),[face,setFace]=useState<[number,number,number]|null>(null);
  const [jump,setJump]=useState<Jump|null>(null),[aim,setAim]=useState<Aim|null>(null);
  const [distance,setDistance]=useState(5),[shift,setShift]=useState<Vec3>(emptyShift),[exact,setExact]=useState(false),[coords,setCoords]=useState<string[]>([]);
  const [composer,setComposer]=useState<Vec4|null>(null),[gatherAt,setGatherAt]=useState<Vec4|null>(null),[members,setMembers]=useState<Member[]>([]);
@@ -306,7 +306,7 @@ export default function Home(){
  const selected=space.items.find(item=>item.id===selection),chosenGroup=space.groups.find(g=>g.id===groupSelection);
  const updateCursor=useCallback((p:Vec3)=>{cursor.current=p;},[]);
  const onFace=useCallback((p:[number,number,number]|null)=>setFace(p),[]);
- const stopFace=()=>{setFaceOn(false);setFace(null);};
+ const stopFace=()=>{saveFaceTracking(false);setFaceOn(false);setFace(null);};
  useEffect(()=>{
   let running=true;events().then(list=>{if(running){live.current=replay(list);setSpace(live.current);setReady(true);}}).catch(()=>{
    if(running){setLocal(false);setReady(true);setStatus("Stockage indisponible : les dépôts ne dureront que cette session.");}
