@@ -1,3 +1,4 @@
+import {headAngles,headBlend} from "@/lib/head-response";
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
 import {Billboard,Line,OrbitControls,Stars} from "@react-three/drei";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
@@ -159,9 +160,8 @@ function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels}:
   }
   const step=Math.min(dt,.07);
   const blocked=!!document.querySelector("dialog[open]");
-  const yaw=face&&!blocked?face[0]*.12:0;
-  const pitch=face&&!blocked?-face[2]*.09:0;
-  const blend=1-Math.exp(-step*8);
+  const [yaw,pitch]=headAngles(face,blocked);
+  const blend=headBlend(step);
   const nextYaw=applied.current[0]+(yaw-applied.current[0])*blend;
   const nextPitch=applied.current[1]+(pitch-applied.current[1])*blend;
   camera.getWorldDirection(v.forward);

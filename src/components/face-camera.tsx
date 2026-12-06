@@ -1,3 +1,4 @@
+import {smoothHeadPose} from "@/lib/head-response";
 import {useEffect,useRef,useState} from "react";
 import {MathUtils} from "three";
 import {Camera,Eye,EyeOff,VideoOff} from "lucide-react";
@@ -67,7 +68,7 @@ export function CameraNavigator({ onMove, onClose }: { onMove: (point: [number, 
                 dead(MathUtils.clamp((1-depth/center[1])*5,-1,1)),
                 dead(MathUtils.clamp((pitch-center[2])*4,-1,1))
               ];
-              smooth=[smooth[0]+(target[0]-smooth[0])*.13,smooth[1]+(target[1]-smooth[1])*.13,smooth[2]+(target[2]-smooth[2])*.13];
+              smooth=smoothHeadPose(smooth,target);
               onMove(smooth);
             } else {
               smooth=[0,0,0];
