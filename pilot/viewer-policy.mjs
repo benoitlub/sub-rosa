@@ -1,0 +1,4 @@
+// A 256-bit capability digest, not a credential. Rotate by replacing this digest.
+export const viewerPolicy = Object.freeze({digest:"7a0a32cb8686ff70bd3a658cd140ea7944e10c8a56ff0d9dcb30b8fb9fe93621",expires:"2027-01-06T16:30:00Z"});
+// Restricted to one Cata R6 deposit, not the visit capability.
+export const cataOncePolicy = Object.freeze({digest:"3c28df67a2fe5b1845c8da72ac5e6a8011fc0d56892bedebd941d40025061e6b",expires:"2026-12-07T06:00:00Z"});
