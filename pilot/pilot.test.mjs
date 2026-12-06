@@ -44,7 +44,8 @@ test("both clients share the same private journal without forged authors",async(
     const visitor="P".repeat(43),visitorHeader="Bearer "+visitor;
     const digest=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(visitor))).toString("hex");
     const policy={digest,expires:new Date(now*1000+1000).toISOString()};
-    const gateway=createGateway(check,()=>now*1000,(header,time)=>mayView(header,time,policy)),ca=await token(c),ga=await token(g);
+    const onceHeader="Bearer "+"C".repeat(43);
+    const gateway=createGateway(check,()=>now*1000,(header,time)=>mayView(header,time,policy),header=>header===onceHeader),ca=await token(c),ga=await token(g);
     assert.equal(await mayView(visitorHeader,now*1000,policy),true);
     assert.equal(await mayView(visitorHeader,now*1000+1000,policy),false);
     assert.equal(await mayView("Bearer "+"Q".repeat(43),now*1000,policy),false);
@@ -75,5 +76,13 @@ test("both clients share the same private journal without forged authors",async(
     assert.equal(view.headers.get("cache-control"),"private, no-store");
     assert.equal((await view.json()).events[0].payload.author,"Clochette");
     assert.equal((await (await request("/events?after=1",ga)).json()).events.length,0);
+    assert.equal((await request("/cata/first-trace",visitorHeader,"POST",{kind:"CREATE",payload})).status,401);
+    assert.equal((await request("/viewer/events",onceHeader)).status,401);
+    assert.equal((await request("/events",onceHeader,"POST",{kind:"CREATE",payload})).status,401);
+    assert.equal((await request("/cata/first-trace",onceHeader,"POST",{kind:"CREATE",payload})).status,201);
+    assert.equal((await request("/cata/first-trace",onceHeader,"POST",{kind:"CREATE",payload})).status,409);
+    const afterCata=await (await request("/viewer/events",visitorHeader)).json();
+    assert.equal(afterCata.events.length,2);
+    assert.equal(afterCata.events[1].payload.author,"Cata R6");
   } finally {sql.close();}
 });

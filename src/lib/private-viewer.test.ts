@@ -8,7 +8,7 @@ describe("private journal projection",()=>{
    {actor:"Clochette",kind:"CREATE",payload:valid},
    {actor:"Clochette",kind:"CREATE",payload:valid},
    {actor:"Gérard",kind:"CREATE",payload:valid},
-   {actor:"Cata R6",kind:"CREATE",payload:{...valid,id:"outside",author:"Cata R6"}},
+   {actor:"Visiteur",kind:"CREATE",payload:{...valid,id:"outside",author:"Visiteur"}},
    {actor:"Gérard",kind:"ENTER",payload:valid},
    {actor:"Clochette",kind:"CREATE",payload:{...valid,id:"bad",at:[1,2,3,1e7]}},
   ]})).toEqual([valid]);

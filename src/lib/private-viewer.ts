@@ -30,7 +30,7 @@ export function visitorCreations(value: unknown): Creation[] {
   if (!Array.isArray(events) || events.length > 100) throw Error("Réponse du journal invalide.");
   const items = new Map<string, Creation>();
   for (const row of events) {
-    if (!row || row.kind !== "CREATE" || !["Clochette","Gérard"].includes(row.actor)) continue;
+    if (!row || row.kind !== "CREATE" || !["Clochette","Gérard","Cata R6"].includes(row.actor)) continue;
     try {
       const item = readCreation(row.payload);
       if (item.kind === "text" && item.author === row.actor) items.set(item.id, item);
