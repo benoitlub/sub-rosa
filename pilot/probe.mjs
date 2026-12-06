@@ -25,7 +25,7 @@ if(await identity("Bearer "+token)!==check) {
 }
 async function request(path,method="GET") {
   const r=await fetch(base+path,{method,headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(12000)});
-  if(!r.ok)throw Error(path+":"+r.status);
+  if(!r.ok)throw Error(path+":"+r.status+":"+(r.headers.get("x-sub-rosa-check")??"unclassified"));
   const p=await r.json();
   if(p.actor!==check)throw Error("unexpected actor");
   return p;

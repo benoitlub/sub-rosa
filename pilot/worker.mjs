@@ -22,15 +22,20 @@ async function smallBody(request) {
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,length)));
 }
 
-export function createGateway(authenticate=identity, clock=Date.now) {
+export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now) {
   return {async fetch(req,env) {
     const {pathname,searchParams}=new URL(req.url);
     if (req.method==="GET"&&pathname==="/health") {
       try { await env.DB.prepare("SELECT COUNT(*) AS ready FROM club_presence").first(); return json({service:"sub-rosa-pilot",ready:true}); }
       catch { return json({service:"sub-rosa-pilot",ready:false},503); }
     }
-    const actor=await authenticate(req.headers.get("Authorization"));
-    if (!actor) return json({error:"unauthorized"},401);
+    let reason;
+    const actor=await authenticate(req.headers.get("Authorization"),stage=>{reason=stage;});
+    if (!actor) {
+      const response=json({error:"unauthorized"},401);
+      if (reason) response.headers.set("X-Sub-Rosa-Check",reason);
+      return response;
+    }
     if (req.method==="POST"&&pathname==="/presence") {
       await env.DB.prepare("INSERT INTO club_presence(actor,seen) VALUES(?,?) ON CONFLICT(actor) DO UPDATE SET seen=MAX(seen,excluded.seen)").bind(actor,clock()).run();
       return json({actor,registered:true});
