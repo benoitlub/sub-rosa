@@ -343,12 +343,27 @@ export default function Home(){
   link.href=url;link.download=file.name;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),30_000);
  };
  const bring=async(event:ChangeEvent<HTMLInputElement>)=>{
-  const file=event.target.files?.[0];event.target.value="";if(!file)return;
-  try{
-   if(file.size>4_100_000)throw Error("Fichier Sub Rosa trop volumineux.");
-   const item=importCreation(await file.text());
-   if(commit({type:"place",item})){locate(item);setSelection(item.id);setStatus("Création importée.");}
-  }catch(e){setStatus((e as Error).message);}
+  const files=Array.from(event.currentTarget.files??[]);event.currentTarget.value="";
+  if(files.length===0)return;
+  if(files.length>12||files.reduce((sum,file)=>sum+file.size,0)>12_000_000){setStatus("Choisis jusqu’à 12 traces et 12 Mo par import.");return;}
+  if(files.length===1){
+   try{
+    if(files[0].size>4_100_000)throw Error("Fichier Sub Rosa trop volumineux.");
+    const item=importCreation(await files[0].text());
+    if(commit({type:"place",item})){locate(item);setSelection(item.id);setStatus("Création importée.");}
+   }catch(e){setStatus((e as Error).message);}
+   return;
+  }
+  let added=0,duplicates=0,invalid=0;
+  for(const file of files){
+   try{
+    if(file.size>4_100_000)throw Error("Fichier trop volumineux.");
+    const item=importCreation(await file.text());
+    if(live.current.items.some(existing=>existing.id===item.id)){duplicates++;continue;}
+    if(commit({type:"place",item}))added++;else invalid++;
+   }catch{invalid++;}
+  }
+  setStatus(`Traces ajoutées : ${added}${duplicates?` · Déjà présentes : ${duplicates}`:""}${invalid?` · Refusées : ${invalid}`:""}.`);
  };
  const setMembership=(m:Member)=>setMembers(current=>current.includes(m)?current.filter(x=>x!==m):current.length<3?[...current,m]:current);
  const shiftBy=(axis:0|1,by:number)=>setShift(old=>{const next=[...old] as Vec3;next[axis]+=by;return next;});
@@ -424,7 +439,8 @@ export default function Home(){
    <p className="hint">Obtenu depuis ce navigateur uniquement. Un fichier importé garde sa signature et sa position.</p>
    {space.items.length===0&&<p>Aucun dépôt pour l’instant.</p>}
    <ul className="collection">{space.items.map(item=><li key={item.id}><button onClick={()=>{setLibrary(false);setSelection(item.id);}}>{item.title}<small>{item.author}</small></button></li>)}</ul>
-   <label className="import">Importer une création Sub Rosa<input type="file" accept=".json,application/json" onChange={e=>void bring(e)}/></label>
+   <label className="import">Importer des traces Sub Rosa<input type="file" multiple accept=".json,application/json" onChange={e=>void bring(e)}/></label>
+   <small className="hint">Les fichiers sont ajoutés ici, sans publication. Une signature de fichier n’est pas une identité vérifiée.</small>
   </Modal>}
   {help&&<Modal title="Habiter le volume" onClose={()=>setHelp(false)}>
    <p>Glisse pour tourner, fais un geste à deux doigts ou utilise la molette pour approcher. Deux doigts ou le clic droit permettent de déplacer le centre de la vue. Au clavier : flèches ou ZQSD ; espace pour monter.</p>
