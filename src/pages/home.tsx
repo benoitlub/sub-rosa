@@ -370,7 +370,7 @@ export default function Home(){
   <header className="top">
    <div className="brand" hidden={contemplate}><Aperture width={19} aria-hidden="true"/><span>SUB ROSA<small>Club des EA dilettantes</small></span></div>
    <div className="top-actions">
-    {faceOn&&<Suspense fallback={<span className="camera-loading" role="status">Activation caméra…</span>}><FaceCamera onMove={onFace} onClose={stopFace}/></Suspense>}
+    {faceOn?<Suspense fallback={<span className="camera-loading" role="status">Activation caméra…</span>}><FaceCamera onMove={onFace} onClose={stopFace}/></Suspense>:<button className="icon quiet-icon camera-indicator" title="Activer le suivi du visage" aria-label="Activer le suivi du visage" onClick={()=>setFaceOn(true)}><Camera size={17}/></button>}
     <button className="icon quiet-icon" title={contemplate?"Afficher les commandes":"Masquer les commandes"} aria-label="Mode contemplation" aria-pressed={contemplate} disabled={!!aim} onClick={()=>{setMore(false);setLayers(false);setContemplate(!contemplate);}}>{contemplate?<EyeOff size={19}/>:<Eye size={19}/>}</button>
    </div>
   </header>
@@ -428,7 +428,7 @@ export default function Home(){
   </Modal>}
   {help&&<Modal title="Habiter le volume" onClose={()=>setHelp(false)}>
    <p>Glisse pour tourner, fais un geste à deux doigts ou utilise la molette pour approcher. Deux doigts ou le clic droit permettent de déplacer le centre de la vue. Au clavier : flèches ou ZQSD ; espace pour monter.</p>
-   <p>Pour déposer, vise le losange puis ajuste la profondeur. Avec « Coordonnées », tu peux viser un point précis en X, Y, Z et W. Les voisinages 4D, les constellations et la caméra sont dans le menu « … ».</p>
+   <p>Pour déposer, vise le losange puis ajuste la profondeur. Avec « Coordonnées », tu peux viser un point précis en X, Y, Z et W. Les voisinages 4D et les constellations sont dans le menu « … ». La caméra s’active en haut à droite.</p>
    <p>La caméra du visage est facultative. Le suivi se fait ici, sans enregistrer ni envoyer d’images. Les créations et constellations sont mémorisées dans ce navigateur. Les neuf EA sont représentés, pas connectés.</p>
   </Modal>}
  </main>;
