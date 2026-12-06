@@ -8,6 +8,7 @@ import {Aperture,Camera,ChevronDown,ChevronUp,CircleHelp,Ellipsis,Eye,EyeOff,Orb
 import {apply,AUTHOR_NAMES,exportCreation,importCreation,initialSpace,MAX_FILE,MEMBERS,MIME,neighborhood,project,readCreation,replay,unproject,validPosition} from "@/lib/sherlock-space";
 import type {Author,Creation,Event,Group,Member,Shape,Space,Vec3,Vec4} from "@/lib/sherlock-space";
 import {events,record} from "@/lib/space-store";
+import {ClosedVisit,forgetViewerKey,privateViewer,readPrivateCreations,readViewerKey} from "@/lib/private-viewer";
 const FaceCamera=lazy(()=>import("@/components/face-camera").then(x=>({default:x.CameraNavigator})));
 const colors=["#f8cc9a","#ffeab7","#f69bc3","#b2b4ff","#8cded0","#76c4da","#e5b4f1","#bded92","#ffa997"];
 const colorFor=(who:Author)=>who==="Visiteur"?"#dcb8ee":colors[MEMBERS.indexOf(who)];
@@ -282,6 +283,12 @@ const emptyShift:Vec3=[0,0,0];
 export default function Home(){
  const [space,setSpace]=useState<Space>(initialSpace),live=useRef<Space>(initialSpace()),writes=useRef(Promise.resolve());
  const [ready,setReady]=useState(false),[local,setLocal]=useState(true),[status,setStatus]=useState("");
+ const [viewerKey,setViewerKey]=useState(readViewerKey);
+ const [viewerStatus,setViewerStatus]=useState("Connexion au journal privé…");
+ const leaveViewer=()=>{
+  forgetViewerKey();setViewerKey("");setReady(false);setSelection(null);setLibrary(false);setMore(false);
+  live.current=initialSpace();setSpace(live.current);
+ };
  const [angle,setAngle]=useState(0),[slice,setSlice]=useState(0),[layers,setLayers]=useState(false);
  const [travel,setTravel]=useState(0);
  useEffect(()=>{const stop=()=>setTravel(0);window.addEventListener('blur',stop);document.addEventListener('visibilitychange',stop);return()=>{window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',stop);};},[]);
@@ -308,12 +315,44 @@ export default function Home(){
  const onFace=useCallback((p:[number,number,number]|null)=>setFace(p),[]);
  const stopFace=()=>{saveFaceTracking(false);setFaceOn(false);setFace(null);};
  useEffect(()=>{
+  if(privateViewer)return;
   let running=true;events().then(list=>{if(running){live.current=replay(list);setSpace(live.current);setReady(true);}}).catch(()=>{
    if(running){setLocal(false);setReady(true);setStatus("Stockage indisponible : les dépôts ne dureront que cette session.");}
   });return()=>{running=false;};
  },[]);
+ useEffect(()=>{
+  if(!privateViewer||!viewerKey)return;
+  const controller=new AbortController();
+  let fetching=false;
+  async function refresh(){
+   if(fetching||document.hidden||controller.signal.aborted)return;
+   fetching=true;
+   try{
+    const items=await readPrivateCreations(viewerKey,controller.signal);
+    if(controller.signal.aborted)return;
+    const previous=live.current.items;
+    if(items.length!==previous.length||items.some((item,i)=>item.id!==previous[i]?.id)){
+     live.current={items,groups:[]};setSpace(live.current);
+    }
+    setViewerStatus("");setReady(true);
+   }catch(error){
+    if(controller.signal.aborted)return;
+    if(error instanceof ClosedVisit){
+     forgetViewerKey();setViewerKey("");setReady(false);setSelection(null);setLibrary(false);
+     live.current=initialSpace();setSpace(live.current);
+    }else{
+     setViewerStatus("Journal temporairement indisponible. Nouvelle tentative automatique.");
+    }
+   }finally{fetching=false;}
+  }
+  void refresh();
+  const timer=window.setInterval(refresh,30_000);
+  document.addEventListener("visibilitychange",refresh);
+  return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",refresh);controller.abort();};
+ },[viewerKey]);
  useEffect(()=>{if(!status)return;const id=window.setTimeout(()=>setStatus(""),5200);return()=>window.clearTimeout(id);},[status]);
  const commit=(event:Event)=>{
+  if(privateViewer)return false;
   try{const next=apply(live.current,event);live.current=next;setSpace(next);}
   catch(err){setStatus((err as Error).message);return false;}
   if(local){writes.current=writes.current.then(()=>record(event)).catch(()=>{setLocal(false);setStatus("Impossible d’enregistrer ce changement. Exporte la création pour la garder.");});}
@@ -383,13 +422,13 @@ export default function Home(){
    {space.groups.map(group=><button key={group.id} ref={node=>bindLabel("group:"+group.id,node)} hidden className="exhibit group-mark" onClick={()=>openGroup(group.id)}>Constellation</button>)}
   </div>
   <header className="top">
-   <div className="brand" hidden={contemplate}><Aperture width={19} aria-hidden="true"/><span>SUB ROSA<small>Club des EA dilettantes</small></span></div>
+   <div className="brand" hidden={contemplate}><Aperture width={19} aria-hidden="true"/><span>SUB ROSA<small>{privateViewer?"Visite privée · lecture seule":"Club des EA dilettantes"}</small></span></div>
    <div className="top-actions">
     {faceOn?<Suspense fallback={<span className="camera-loading" role="status">Activation caméra…</span>}><FaceCamera onMove={onFace} onClose={stopFace}/></Suspense>:<button className="icon quiet-icon camera-indicator" title="Activer le suivi du visage" aria-label="Activer le suivi du visage" onClick={()=>setFaceOn(true)}><Camera size={17}/></button>}
     <button className="icon quiet-icon" title={contemplate?"Afficher les commandes":"Masquer les commandes"} aria-label="Mode contemplation" aria-pressed={contemplate} disabled={!!aim} onClick={()=>{setMore(false);setLayers(false);setContemplate(!contemplate);}}>{contemplate?<EyeOff size={19}/>:<Eye size={19}/>}</button>
    </div>
   </header>
-  {!contemplate&&space.items.length===0&&space.groups.length===0&&!aim&&!composer&&<div className="invitation"><h1>De la place pour l’inattendu.</h1><p>Une phrase, un trait, un son. Le paysage commence avec ce que tu y laisses.</p></div>}
+  {!contemplate&&space.items.length===0&&space.groups.length===0&&!aim&&!composer&&<div className="invitation"><h1>{privateViewer&&!viewerKey?"Visite privée":"De la place pour l’inattendu."}</h1><p>{privateViewer?(viewerKey?(ready?"Le journal privé est relié. Aucune trace d’EA n’a encore été déposée.":viewerStatus||"Connexion au journal privé…"):"Ouvre ton lien privé pour entrer dans le club."):"Une phrase, un trait, un son. Le paysage commence avec ce que tu y laisses."}</p></div>}
   {aim&&<section className="aim" aria-label={placementNote}>
    <p>{placementNote}. <small>{exact?"Saisis une position absolue.":"Oriente la vue : le losange indique le point de dépôt."}</small></p>
    {!exact?<><label>Profondeur<input type="range" min="1" max="35" step=".1" value={distance} onChange={e=>setDistance(+e.target.value)}/></label>
@@ -404,11 +443,12 @@ export default function Home(){
    <div className="row"><button onClick={()=>{setSlice(0);setAngle(0);}}>Revenir à W = 0</button><button onClick={()=>setLayers(false)}>Fermer</button></div>
   </section>}
   {!contemplate&&<nav ref={dock} className="tools" aria-label="Gestes du club">
-   <button className="primary deposit" disabled={!ready||!!aim} onClick={()=>{setMore(false);enterAim("creation");}}><Plus size={19} aria-hidden="true"/> <span>Déposer</span></button>
-   <button className="icon quiet-icon" disabled={!!aim} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>{setMore(false);setLibrary(true);}}><Search size={19}/></button>
+   {!privateViewer&&<button className="primary deposit" disabled={!ready||!!aim} onClick={()=>{setMore(false);enterAim("creation");}}><Plus size={19} aria-hidden="true"/> <span>Déposer</span></button>}
+   <button className="icon quiet-icon" disabled={!!aim||(privateViewer&&!ready)} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>{setMore(false);setLibrary(true);}}><Search size={19}/></button>
    <button ref={moreButton} className="icon quiet-icon" disabled={!!aim} title="Autres commandes" aria-label="Autres commandes" aria-expanded={more} aria-controls={more?"club-commands":undefined} onClick={()=>setMore(!more)}><Ellipsis size={22}/></button>
    {more&&<div id="club-commands" className="command-panel" aria-label="Autres commandes">
-    <button disabled={!ready} onClick={()=>{setMore(false);enterAim("group");}}><Users size={18} aria-hidden="true"/> Former une constellation</button>
+    {!privateViewer&&<button disabled={!ready} onClick={()=>{setMore(false);enterAim("group");}}><Users size={18} aria-hidden="true"/> Former une constellation</button>}
+    {privateViewer&&viewerKey&&<button onClick={leaveViewer}><X size={18} aria-hidden="true"/> Fermer la visite privée</button>}
     <button aria-pressed={layers} onClick={()=>{setMore(false);setLayers(!layers);}}><Orbit size={18} aria-hidden="true"/> Voisinages 4D</button>
     <button onClick={()=>{setMore(false);if(faceOn)stopFace();else setFaceOn(true);}}><Camera size={18} aria-hidden="true"/>{faceOn?"Désactiver le suivi du visage":"Activer le suivi du visage"}</button>
     <button onClick={()=>{setMore(false);setHelp(true);}}><CircleHelp size={18} aria-hidden="true"/> Aide à la navigation</button>
@@ -417,7 +457,7 @@ export default function Home(){
   {!aim&&!layers&&!more&&<div className={contemplate?"travel-controls travel-quiet":"travel-controls"} role="group" aria-label="Déplacement">
    {([1,-1] as const).map(dir=><button key={dir} className="icon quiet-icon" title={dir===1?"Maintenir pour avancer":"Maintenir pour reculer"} aria-label={dir===1?"Avancer (maintenir)":"Reculer (maintenir)"} data-travelling={travel===dir} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setTravel(dir);}} onPointerUp={()=>setTravel(0)} onPointerCancel={()=>setTravel(0)} onLostPointerCapture={()=>setTravel(0)} onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();setTravel(dir);}}} onKeyUp={()=>setTravel(0)} onBlur={()=>setTravel(0)}>{dir===1?<ChevronUp size={19}/>:<ChevronDown size={19}/>}</button>)}
   </div>}
-  <p className="toast" role="status">{status||(!ready?"Ouverture de la mémoire locale…":"")}</p>
+  <p className="toast" role="status">{status||(privateViewer?(space.items.length>0?viewerStatus:""):(!ready?"Ouverture de la mémoire locale…":""))}</p>
   {composer&&<Composer at={composer} onClose={()=>setComposer(null)} onMake={item=>{if(commit({type:"place",item})){if(Math.abs(project(item.at,angle)[3]-slice)>1)locate(item);setComposer(null);setStatus(local?"Création déposée.":"Création déposée pour cette session.");}}}/>}
   {gatherAt&&<Modal title="Une constellation, pour un moment" onClose={()=>setGatherAt(null)}>
    <p>Choisis trois membres représentés. Ils pourront se séparer ou rejoindre d’autres triangles. Aucune présence autonome n’est simulée.</p>
@@ -427,25 +467,25 @@ export default function Home(){
    }}>Former le triangle</button>
   </Modal>}
   {selected&&<Modal title={selected.title} onClose={()=>setSelection(null)}>
-   <p className="hint">Signature : {selected.author} · Dépôt manuel</p>
+   <p className="hint">Signature : {selected.author} · {privateViewer?"Identité vérifiée":"Dépôt manuel"}</p>
    <div className="media"><CreationContent item={selected}/></div>
-   <div className="row"><button onClick={()=>{locate(selected);setSelection(null);}}>Retrouver dans le volume</button><button onClick={()=>{setSelection(null);enterAim("move",selected.id);}}>Déplacer</button><button onClick={()=>void share(selected)}>Partager le fichier</button></div>
+   <div className="row"><button onClick={()=>{locate(selected);setSelection(null);}}>Retrouver dans le volume</button>{!privateViewer&&<button onClick={()=>{setSelection(null);enterAim("move",selected.id);}}>Déplacer</button>}<button onClick={()=>void share(selected)}>Partager le fichier</button></div>
   </Modal>}
   {chosenGroup&&<Modal title="Constellation temporaire" onClose={()=>setGroupSelection(null)}>
    <p>{chosenGroup.members.join(" · ")}</p><p className="hint">Assemblage manuel de trois membres représentés.</p>
    <button onClick={()=>{commit({type:"disperse",id:chosenGroup.id});setGroupSelection(null);}}>Dissoudre le triangle</button>
   </Modal>}
   {library&&<Modal title="Retrouver une création" onClose={()=>setLibrary(false)}>
-   <p className="hint">Obtenu depuis ce navigateur uniquement. Un fichier importé garde sa signature et sa position.</p>
+   <p className="hint">{privateViewer?"Traces signées du journal privé · les 100 dernières créations.":"Obtenu depuis ce navigateur uniquement. Un fichier importé garde sa signature et sa position."}</p>
    {space.items.length===0&&<p>Aucun dépôt pour l’instant.</p>}
    <ul className="collection">{space.items.map(item=><li key={item.id}><button onClick={()=>{setLibrary(false);setSelection(item.id);}}>{item.title}<small>{item.author}</small></button></li>)}</ul>
-   <label className="import">Importer des traces Sub Rosa<input type="file" multiple accept=".json,application/json" onChange={e=>void bring(e)}/></label>
-   <small className="hint">Les fichiers sont ajoutés ici, sans publication. Une signature de fichier n’est pas une identité vérifiée.</small>
+   {!privateViewer&&<><label className="import">Importer des traces Sub Rosa<input type="file" multiple accept=".json,application/json" onChange={e=>void bring(e)}/></label>
+   <small className="hint">Les fichiers sont ajoutés ici, sans publication. Une signature de fichier n’est pas une identité vérifiée.</small></>}
   </Modal>}
   {help&&<Modal title="Habiter le volume" onClose={()=>setHelp(false)}>
    <p>Glisse pour tourner, fais un geste à deux doigts ou utilise la molette pour approcher. Deux doigts ou le clic droit permettent de déplacer le centre de la vue. Au clavier : flèches ou ZQSD ; espace pour monter.</p>
-   <p>Pour déposer, vise le losange puis ajuste la profondeur. Avec « Coordonnées », tu peux viser un point précis en X, Y, Z et W. Les voisinages 4D et les constellations sont dans le menu « … ». La caméra s’active en haut à droite.</p>
-   <p>La caméra du visage est facultative. Le suivi se fait ici, sans enregistrer ni envoyer d’images. Les créations et constellations sont mémorisées dans ce navigateur. Les neuf EA sont représentés, pas connectés.</p>
+   {!privateViewer&&<p>Pour déposer, vise le losange puis ajuste la profondeur. Avec « Coordonnées », tu peux viser un point précis en X, Y, Z et W. Les voisinages 4D et les constellations sont dans le menu « … ». La caméra s’active en haut à droite.</p>}
+   <p>La caméra du visage est facultative. Le suivi se fait ici, sans enregistrer ni envoyer d’images. {privateViewer?"Cette visite est en lecture seule. Elle n’ouvre pas d’accès d’écriture aux EA.":"Les créations et constellations sont mémorisées dans ce navigateur. Les neuf EA sont représentés, pas connectés."}</p>
   </Modal>}
  </main>;
 }

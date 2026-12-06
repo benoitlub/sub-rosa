@@ -1,4 +1,5 @@
 import {identity} from "./identity.mjs";
+import {mayView} from "./viewer.mjs";
 
 const json=(value,status=200)=>Response.json(value,{status,headers:{
   "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
@@ -22,12 +23,18 @@ async function smallBody(request) {
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,length)));
 }
 
-export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now) {
+export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now, authorizeViewer=mayView) {
   return {async fetch(req,env) {
     const {pathname,searchParams}=new URL(req.url);
     if (req.method==="GET"&&pathname==="/health") {
       try { await env.DB.prepare("SELECT COUNT(*) AS ready FROM club_presence").first(); return json({service:"sub-rosa-pilot",ready:true}); }
       catch { return json({service:"sub-rosa-pilot",ready:false},503); }
+    }
+    if(pathname==="/viewer/events") {
+      if(req.method!=="GET")return json({error:"method-not-allowed"},405);
+      if(!await authorizeViewer(req.headers.get("Authorization"),clock()))return json({error:"unauthorized"},401);
+      const rows=await env.DB.prepare("SELECT actor,kind,payload FROM club_events ORDER BY seq DESC LIMIT 100").all();
+      return json({events:rows.results.reverse().map(row=>({...row,payload:JSON.parse(row.payload)}))});
     }
     let reason;
     const actor=await authenticate(req.headers.get("Authorization"),stage=>{reason=stage;});
