@@ -4,6 +4,7 @@ const ownerId = "188167804";
 const bindings = new Map([
   ["1262837216", ["benoitlub/clochette-lite", "Clochette"]],
   ["1290832352", ["benoitlub/poulpe-fiction", "Gérard"]],
+  ["1250010833", ["benoitlub/blacklace-echo", "Aloisia"]],
 ]);
 const decode = value => {
   if (!/^[\w-]+$/.test(value)) throw new Error("malformed-token");
@@ -32,9 +33,11 @@ export async function identity(header, key=githubKey, now=Math.floor(Date.now()/
     const binding=bindings.get(p.repository_id);
     const repo=binding?.[0];
     const branch="refs/heads/main";
+    const second=repo==="benoitlub/poulpe-fiction" && p.workflow_ref===`${repo}/.github/workflows/sub-rosa-gerard-ii.yml@${branch}`;
+    const workflow=second?"sub-rosa-gerard-ii.yml":"sub-rosa-pilot.yml";
     if (!repo || p.iss!==issuer || p.aud!==audience || p.repository!==repo ||
         p.ref!==branch || p.repository_owner_id!==ownerId ||
-        p.workflow_ref!==`${repo}/.github/workflows/sub-rosa-pilot.yml@${branch}` ||
+        p.workflow_ref!==`${repo}/.github/workflows/${workflow}@${branch}` ||
         !["push","workflow_dispatch"].includes(p.event_name) ||
         ![p.exp,p.nbf,p.iat].every(Number.isSafeInteger) ||
         p.exp<=now || p.nbf>now+60 || p.iat>now+60 || p.iat<now-900 || p.exp-p.iat>900) { denied(stage); return null; }
@@ -44,7 +47,7 @@ export async function identity(header, key=githubKey, now=Math.floor(Date.now()/
     stage="signature";
     const imported=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
     if (!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",imported,decode(signature),new TextEncoder().encode(head+"."+body))) { denied(stage); return null; }
-    return binding[1];
+    return second?"Gérard II":binding[1];
   } catch {
     denied(stage);
     return null;
