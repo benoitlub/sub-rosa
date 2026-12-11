@@ -18,3 +18,9 @@ describe("private journal projection",()=>{
   expect(()=>visitorCreations({members:[]})).toThrow();
  });
 });
+
+it("projects authenticated PNG drawings",()=>{
+ const drawing={...valid,kind:"drawing",mime:"image/png",data:"data:image/png;base64,AAAA"};
+ const {text,...expected}=drawing;
+ expect(visitorCreations({events:[{actor:"Clochette",kind:"CREATE",payload:drawing}]})).toEqual([expected]);
+});
