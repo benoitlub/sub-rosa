@@ -45,7 +45,7 @@ function Exhibit({item,angle,slice,onOpen}:{item:Creation;angle:number;slice:num
   const words=item.title.split(/\s+/);let line="",y=125;
   for(const word of words){if(ctx.measureText(line+" "+word).width>920){ctx.fillText(line,48,y);y+=54;line=word;}else line+=(line?" ":"")+word;if(y>450)break;}
   if(y<=450)ctx.fillText(line,48,y);
-  if(item.mime.startsWith("image/")){const img=new Image();img.onload=()=>{ctx.clearRect(24,78,976,410);const k=Math.min(976/img.width,410/img.height);ctx.drawImage(img,(1024-img.width*k)/2,78+(410-img.height*k)/2,img.width*k,img.height*k);t.needsUpdate=true;};img.src=item.data;}
+  if(item.kind!=="image-link"&&item.mime.startsWith("image/")){const img=new Image();img.onload=()=>{ctx.clearRect(24,78,976,410);const k=Math.min(976/img.width,410/img.height);ctx.drawImage(img,(1024-img.width*k)/2,78+(410-img.height*k)/2,img.width*k,img.height*k);t.needsUpdate=true;};img.src=item.data;}
   return t;
  },[item,color]);
  useEffect(()=>()=>texture?.dispose(),[texture]);
@@ -214,9 +214,17 @@ function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:
   <section className="dialog-content"><div className="dialog-head"><h2>{title}</h2><button className="icon" aria-label="Fermer" onClick={onClose}><X size={20}/></button></div>{children}</section>
  </dialog>;
 }
+function ExternalImage({url,title}:{url:string;title:string}){
+ const [allowed,setAllowed]=useState(false);
+ const [failed,setFailed]=useState(false);
+ return <section><p>Source : {new URL(url).hostname}</p>{allowed&&!failed?<img src={url} alt={title} referrerPolicy="no-referrer" onError={()=>setFailed(true)}/>:null}
+ {!allowed?<button onClick={()=>setAllowed(true)}>Afficher l’image externe</button>:failed?<p>Image indisponible ou bloquée par le site.</p>:<button onClick={()=>setAllowed(false)}>Masquer</button>}
+ <p><a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Ouvrir la source</a></p></section>;
+}
 function CreationContent({item}:{item:Creation}){
  if(item.kind==="text")return <p className="poem">{item.text}</p>;
  if(item.kind==="object")return <p>Objet 3D · {({orb:"sphère",crystal:"cristal",ring:"anneau"})[item.shape]}</p>;
+ if(item.kind==="image-link")return <ExternalImage key={item.id} url={item.url} title={item.title}/>;
  if(item.mime.startsWith("video/"))return <video controls playsInline src={item.data}/>;
  if(item.mime.startsWith("audio/"))return <audio controls src={item.data}/>;
  return <img src={item.data} alt={item.title}/>;
@@ -416,7 +424,7 @@ export default function Home(){
   </div>
   <div className="spatial-labels" style={{visibility:contemplate?"hidden":"visible"}}>
    {space.items.filter(item=>item.kind!=="text").map(item=><button key={item.id} ref={node=>bindLabel("item:"+item.id,node)} hidden className="exhibit" style={{borderColor:item.kind==="object"?item.color:colorFor(item.author)}} onClick={()=>openItem(item.id)} aria-label={`Contempler ${item.title}`}>
-    {item.kind!=="object"&&item.mime.startsWith("image/")?<img src={item.data} alt=""/>:null}
+    {item.kind!=="object"&&item.kind!=="image-link"&&item.mime.startsWith("image/")?<img src={item.data} alt=""/>:null}
     <span>{item.title}</span>
    </button>)}
    {space.groups.map(group=><button key={group.id} ref={node=>bindLabel("group:"+group.id,node)} hidden className="exhibit group-mark" onClick={()=>openGroup(group.id)}>Constellation</button>)}
