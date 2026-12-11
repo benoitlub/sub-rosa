@@ -214,10 +214,17 @@ function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:
   <section className="dialog-content"><div className="dialog-head"><h2>{title}</h2><button className="icon" aria-label="Fermer" onClick={onClose}><X size={20}/></button></div>{children}</section>
  </dialog>;
 }
+function ExternalImage({url,title}:{url:string;title:string}){
+ const [allowed,setAllowed]=useState(false);
+ const [failed,setFailed]=useState(false);
+ return <section><p>Source : {new URL(url).hostname}</p>{allowed&&!failed?<img src={url} alt={title} referrerPolicy="no-referrer" onError={()=>setFailed(true)}/>:null}
+ {!allowed?<button onClick={()=>setAllowed(true)}>Afficher l’image externe</button>:failed?<p>Image indisponible ou bloquée par le site.</p>:<button onClick={()=>setAllowed(false)}>Masquer</button>}
+ <p><a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Ouvrir la source</a></p></section>;
+}
 function CreationContent({item}:{item:Creation}){
  if(item.kind==="text")return <p className="poem">{item.text}</p>;
  if(item.kind==="object")return <p>Objet 3D · {({orb:"sphère",crystal:"cristal",ring:"anneau"})[item.shape]}</p>;
- if(item.kind==="image-link")return <p><a href={item.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Ouvrir la trouvaille (site externe)</a></p>;
+ if(item.kind==="image-link")return <ExternalImage key={item.id} url={item.url} title={item.title}/>;
  if(item.mime.startsWith("video/"))return <video controls playsInline src={item.data}/>;
  if(item.mime.startsWith("audio/"))return <audio controls src={item.data}/>;
  return <img src={item.data} alt={item.title}/>;
