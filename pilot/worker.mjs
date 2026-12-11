@@ -82,6 +82,8 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
         if(!w||!h||w>1024||h>1024)throw Error("dimensions");
         content={kind,mime:p.mime,data:p.data};
       } catch {return json({error:"invalid-drawing"},400);}
+    } else if(!cataOnce&&kind==="image-link"&&typeof p.url==="string"&&p.url.length<=2048) {
+      try {const u=new URL(p.url);if(u.protocol!=="https:"||u.username||u.password||u.port)throw Error("url");content={kind,url:u.href};}catch{return json({error:"invalid-link"},400);}
     } else return json({error:"invalid-creation"},400);
     const created=clock();
     const item={id:crypto.randomUUID(),author:actor,title:p.title.trim(),at:p.at,created,...content};
