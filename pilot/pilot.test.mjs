@@ -38,6 +38,7 @@ test("both clients share the same private journal without forged authors",async(
   const sql=new DatabaseSync(":memory:");
   sql.exec(readFileSync(new URL("./schema.sql",import.meta.url),"utf8"));
   sql.exec(readFileSync(new URL("../migrations/0001_refuges.sql",import.meta.url),"utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0002_refuge_models.sql",import.meta.url),"utf8"));
   const db={prepare(q){const stmt=sql.prepare(q);const wrapped=(args)=>({first:async()=>stmt.get(...args),
     all:async()=>({results:stmt.all(...args)}),run:async()=>{const r=stmt.run(...args);return {meta:{last_row_id:Number(r.lastInsertRowid),changes:Number(r.changes)}};}});
     return {bind:(...args)=>wrapped(args),...wrapped([])};}};
@@ -46,7 +47,24 @@ test("both clients share the same private journal without forged authors",async(
     const digest=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(visitor))).toString("hex");
     const policy={digest,expires:new Date(now*1000+1000).toISOString()};
     const onceHeader="Bearer "+"C".repeat(43);
-    const gateway=createGateway(check,()=>now*1000,(header,time)=>mayView(header,time,policy),header=>header===onceHeader),ca=await token(c),ga=await token(g);
+    const requests=[];
+    const gltf=new TextEncoder().encode(JSON.stringify({asset:{version:"2.0"},buffers:[{byteLength:4}]}));
+    const padded=(gltf.length+3)&~3;
+    const glb=new Uint8Array(28+padded+4),viewGlb=new DataView(glb.buffer);
+    viewGlb.setUint32(0,0x46546c67,true);viewGlb.setUint32(4,2,true);viewGlb.setUint32(8,glb.length,true);
+    viewGlb.setUint32(12,padded,true);viewGlb.setUint32(16,0x4e4f534a,true);
+    glb.fill(32,20,20+padded);glb.set(gltf,20);
+    viewGlb.setUint32(20+padded,4,true);viewGlb.setUint32(24+padded,0x004e4942,true);
+    const creator=async req=>{
+      assert.equal(new URL(req.url).origin,"https://blacklace-metaverse.benoitlubert.workers.dev");
+      assert.equal(req.headers.has("authorization"),false);
+      const path=new URL(req.url).pathname;requests.push(path);
+      if(path==="/procedural/generate"){assert.deepEqual(await req.json(),{intent:"robot bleu"});return Response.json({provider:"procedural",job:{id:"fixture"}});}
+      if(path==="/jobs/fixture")return Response.json({id:"fixture",provider:"procedural",state:"succeeded",ready:true});
+      if(path==="/jobs/fixture/model.glb")return new Response(glb,{headers:{"content-type":"model/gltf-binary"}});
+      throw Error("Unexpected route");
+    };
+    const gateway=createGateway(check,()=>now*1000,(header,time)=>mayView(header,time,policy),header=>header===onceHeader,creator),ca=await token(c),ga=await token(g);
     assert.equal(await mayView(visitorHeader,now*1000,policy),true);
     assert.equal(await mayView(visitorHeader,now*1000+1000,policy),false);
     assert.equal(await mayView("Bearer "+"Q".repeat(43),now*1000,policy),false);
@@ -70,6 +88,24 @@ test("both clients share the same private journal without forged authors",async(
     assert.equal((await request(refuge,ca,"POST",{event:{kind:"accept",assetId:"unverified",createdAt:1},expected:2})).status,400);
     assert.equal((await request(refuge,ca,"POST",{event:{kind:"revoke",member:"Gérard"},expected:2})).status,200);
     assert.equal((await request(refuge,ga)).status,404);
+    const models=refuge+"/models";
+    assert.equal((await request(models,ga,"POST",{intent:"robot bleu",externalDisclosure:true})).status,404);
+    assert.equal((await request(models,ca,"POST",{intent:"robot bleu"})).status,400);
+    assert.equal(requests.length,0);
+    const candidate=await request(models,ca,"POST",{intent:"robot bleu",externalDisclosure:true});
+    assert.equal(candidate.status,201);
+    const model=(await candidate.json()).assetId,modelPath=models+"/"+model;
+    assert.equal((await request(modelPath,ca)).status,200);
+    assert.equal((await request(modelPath,ga)).status,404);
+    assert.equal((await request(modelPath,ca,"POST",{action:"accept",expected:2})).status,409);
+    assert.equal((await request(modelPath,ca,"POST",{action:"accept",expected:3})).status,200);
+    assert.equal((await request(modelPath,ca,"POST",{action:"accept",expected:4})).status,409);
+    assert.equal((await request(refuge,ca,"POST",{event:{kind:"invite",member:"Gérard"},expected:4})).status,200);
+    assert.equal((await request(modelPath,ga)).status,200);
+    assert.equal((await request(modelPath,visitorHeader)).status,401);
+    assert.equal((await request(refuge,ca,"POST",{event:{kind:"revoke",member:"Gérard"},expected:5})).status,200);
+    assert.equal((await request(modelPath,ga)).status,404);
+    assert.deepEqual(requests,["/procedural/generate","/jobs/fixture","/jobs/fixture/model.glb"]);
     assert.equal((await request("/health")).status,200);
     assert.equal((await request("/events")).status,401);
     assert.equal((await request("/presence")).status,401);
