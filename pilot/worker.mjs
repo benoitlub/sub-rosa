@@ -1,3 +1,4 @@
+import {refugeRepository} from "../src/lib/refuge-persistence.ts";
 import {identity} from "./identity.mjs";
 import {mayView} from "./viewer.mjs";
 import {cataOncePolicy} from "./viewer-policy.mjs";
@@ -46,6 +47,30 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
       const response=json({error:"unauthorized"},401);
       if (reason) response.headers.set("X-Sub-Rosa-Check",reason);
       return response;
+    }
+    const refugeMatch=/^\/refuges\/([A-Za-z0-9_-]{1,128})$/.exec(pathname);
+    if(refugeMatch){
+      const id=refugeMatch[1], repository=refugeRepository(env.DB);
+      if(req.method==="GET"){
+        const value=await repository.read(id,actor);
+        return value?json(value):json({error:"not-found"},404);
+      }
+      if(req.method!=="POST")return json({error:"method-not-allowed"},405);
+      let body;
+      try{body=await smallBody(req);}catch{return json({error:"invalid-body"},400);}
+      const event=body?.event, expected=body?.expected;
+      if(!event||typeof event!=="object"||!["create","invite","revoke","move","restore"].includes(event.kind)||
+        !(expected===null||(Number.isSafeInteger(expected)&&expected>=1)))return json({error:"invalid-event"},400);
+      // Asset acceptance stays disabled until creator provenance is verified.
+      try{
+        const result=await repository.change(id,actor,event,expected);
+        return json(result,event.kind==="create"?201:200);
+      }catch(error){
+        if(error.message==="Not found"||error.message==="Owner required")return json({error:"not-found"},404);
+        if(error.message==="Conflict")return json({error:"conflict"},409);
+        if(error.message.startsWith("Invalid")||error.message==="Unknown event")return json({error:"invalid-event"},400);
+        return json({error:"storage-unavailable"},503);
+      }
     }
     if (req.method==="POST"&&pathname==="/presence") {
       await env.DB.prepare("INSERT INTO club_presence(actor,seen) VALUES(?,?) ON CONFLICT(actor) DO UPDATE SET seen=MAX(seen,excluded.seen)").bind(actor,clock()).run();
