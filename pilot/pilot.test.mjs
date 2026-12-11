@@ -84,5 +84,11 @@ test("both clients share the same private journal without forged authors",async(
     const afterCata=await (await request("/viewer/events",visitorHeader)).json();
     assert.equal(afterCata.events.length,2);
     assert.equal(afterCata.events[1].payload.author,"Cata R6");
+    const drawing={title:"Test local",kind:"drawing",mime:"image/png",data:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=",at:[1,2,3,4]};
+    assert.equal((await request("/events",ca,"POST",{kind:"CREATE",payload:{...drawing,data:"data:image/png;base64,AAAA"}})).status,400);
+    assert.equal((await request("/events",ca,"POST",{kind:"CREATE",payload:drawing})).status,201);
+    const drawings=await (await request("/viewer/events",visitorHeader)).json();
+    assert.equal(drawings.events.at(-1).payload.kind,"drawing");
+    assert.equal(drawings.events.at(-1).payload.author,"Clochette");
   } finally {sql.close();}
 });
