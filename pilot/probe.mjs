@@ -17,7 +17,7 @@ if(await identity("Bearer "+token)!==check) {
   const h=JSON.parse(Buffer.from(token.split(".")[0],"base64url").toString("utf8"));
   const safe={issuerOk:p.iss==="https://token.actions.githubusercontent.com",audienceOk:p.aud==="sub-rosa-ea-pilot",
     ownerOk:p.repository_owner_id==="188167804",repoIdOk:p.repository_id===(check==="Clochette"?"1262837216":check==="Aloisia"?"1250010833":"1290832352"),
-    workflowOk:p.workflow_ref===p.repository+"/.github/workflows/sub-rosa-pilot.yml@refs/heads/main",
+    workflowOk:p.workflow_ref===p.repository+"/.github/workflows/"+(check==="Gérard II"?"sub-rosa-gerard-ii.yml":"sub-rosa-pilot.yml")+"@refs/heads/main",
     branchOk:p.ref==="refs/heads/main",eventOk:["push","workflow_dispatch"].includes(p.event_name),
     iatAge:Math.round(Date.now()/1000)-p.iat,nbfDelta:p.nbf-Math.round(Date.now()/1000),lifetime:p.exp-p.iat,algorithmOk:h.alg==="RS256"};
   console.error(JSON.stringify(safe));
