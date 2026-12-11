@@ -1,3 +1,4 @@
+import {refugeRepository} from "../src/lib/refuge-persistence.ts";
 import {identity} from "./identity.mjs";
 import {mayView} from "./viewer.mjs";
 import {cataOncePolicy} from "./viewer-policy.mjs";
@@ -46,6 +47,17 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
       const response=json({error:"unauthorized"},401);
       if (reason) response.headers.set("X-Sub-Rosa-Check",reason);
       return response;
+    }
+    const refugeMatch=/^\/refuges\/([A-Za-z0-9_-]{1,128})$/.exec(pathname);
+    if(refugeMatch){
+      const id=refugeMatch[1],repository=refugeRepository(env.DB);
+      try {
+        if(req.method==="GET"){const value=await repository.read(id,actor);return value?json(value):json({error:"not-found"},404);}
+        if(req.method!=="POST")return json({error:"method-not-allowed"},405);
+        let body;try{body=await smallBody(req);}catch{return json({error:"invalid-body"},400);}
+        if(!body?.event||!["create","invite","revoke","move","restore"].includes(body.event.kind)||!(body.expected===null||Number.isSafeInteger(body.expected)))return json({error:"invalid-event"},400);
+        return json(await repository.change(id,actor,body.event,body.expected));
+      }catch(e){return json({error:e.message==="Conflict"?"conflict":e.message==="Not found"?"not-found":"refuge-unavailable"},e.message==="Conflict"?409:e.message==="Not found"?404:400);}
     }
     if (req.method==="POST"&&pathname==="/presence") {
       await env.DB.prepare("INSERT INTO club_presence(actor,seen) VALUES(?,?) ON CONFLICT(actor) DO UPDATE SET seen=MAX(seen,excluded.seen)").bind(actor,clock()).run();
