@@ -90,5 +90,8 @@ test("both clients share the same private journal without forged authors",async(
     const drawings=await (await request("/viewer/events",visitorHeader)).json();
     assert.equal(drawings.events.at(-1).payload.kind,"drawing");
     assert.equal(drawings.events.at(-1).payload.author,"Clochette");
+    const link={title:"Trouvaille",kind:"image-link",url:"https://example.com/meme.png",at:[1,2,3,4]};
+    assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:{...link,url:"javascript:alert(1)"}})).status,400);
+    assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:link})).status,201);
   } finally {sql.close();}
 });
