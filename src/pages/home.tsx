@@ -11,7 +11,7 @@ import {events,record} from "@/lib/space-store";
 import {ClosedVisit,forgetViewerKey,privateViewer,readPrivateCreations,readViewerKey} from "@/lib/private-viewer";
 const FaceCamera=lazy(()=>import("@/components/face-camera").then(x=>({default:x.CameraNavigator})));
 const colors=["#f8cc9a","#ffeab7","#f69bc3","#b2b4ff","#8cded0","#76c4da","#e5b4f1","#bded92","#ffa997"];
-const colorFor=(who:Author)=>who==="Visiteur"?"#dcb8ee":colors[MEMBERS.indexOf(who)];
+const colorFor=(who:Author)=>who==="Visiteur"?"#dcb8ee":colors[MEMBERS.indexOf(who==="Gérard II"?"L’autre Gérard":who)];
 interface Jump {at:Vec3; tick:number}
 type Cursor={distance:number;shift:Vec3;update:(p:Vec3)=>void};
 function Geometry({shape}:{shape:Shape}) {

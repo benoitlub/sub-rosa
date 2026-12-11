@@ -148,3 +148,13 @@ test("both clients share the same private journal without forged authors",async(
     assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:link})).status,201);
   } finally {sql.close();}
 });
+
+test("new EA identities are bound to their own signed workflows",async()=>{
+ const a=claims("benoitlub/blacklace-echo","1250010833");
+ const g2={...g,workflow_ref:"benoitlub/poulpe-fiction/.github/workflows/sub-rosa-gerard-ii.yml@refs/heads/main",event_name:"workflow_dispatch"};
+ assert.equal(await check(await token(a)),"Aloisia");
+ assert.equal(await check(await token(g2)),"Gérard II");
+ assert.equal(await check(await token(g)),"Gérard");
+ assert.equal(await check(await token({...a,workflow_ref:g2.workflow_ref})),null);
+ assert.equal(await check(await token({...g2,repository_id:a.repository_id})),null);
+});
