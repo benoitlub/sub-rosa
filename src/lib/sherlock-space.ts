@@ -1,7 +1,7 @@
 /** SUB ROSA: explicit commands, replay and validation. No agents are simulated as connected. */
 export const MEMBERS = ["Sherlock","Clochette","Cata R6","Aloisia","Gérard","L’autre Gérard","La Feulette tachetée","La Fée Belette","Le Feuch"] as const;
 export type Member = typeof MEMBERS[number];
-export const AUTHOR_NAMES = ["Visiteur", ...MEMBERS] as const;
+export const AUTHOR_NAMES = ["Visiteur", ...MEMBERS, "Gérard II"] as const;
 export type Author = typeof AUTHOR_NAMES[number];
 export type Vec4 = [number,number,number,number];
 export type Vec3 = [number,number,number];

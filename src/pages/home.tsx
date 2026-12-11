@@ -11,7 +11,7 @@ import {events,record} from "@/lib/space-store";
 import {ClosedVisit,forgetViewerKey,privateViewer,readPrivateCreations,readViewerKey} from "@/lib/private-viewer";
 const FaceCamera=lazy(()=>import("@/components/face-camera").then(x=>({default:x.CameraNavigator})));
 const colors=["#f8cc9a","#ffeab7","#f69bc3","#b2b4ff","#8cded0","#76c4da","#e5b4f1","#bded92","#ffa997"];
-const colorFor=(who:Author)=>who==="Visiteur"?"#dcb8ee":colors[MEMBERS.indexOf(who)];
+const colorFor=(who:Author)=>who==="Visiteur"?"#dcb8ee":colors[MEMBERS.indexOf(who==="Gérard II"?"L’autre Gérard":who)];
 interface Jump {at:Vec3; tick:number}
 type Cursor={distance:number;shift:Vec3;update:(p:Vec3)=>void};
 function Geometry({shape}:{shape:Shape}) {
@@ -258,24 +258,25 @@ function Composer({at,onClose,onMake}:{at:Vec4;onClose:()=>void;onMake:(item:Cre
  const save=(e:FormEvent)=>{
   e.preventDefault();setError("");
   try{
-   const base={id:crypto.randomUUID(),at,created:Date.now(),author,title:title.trim()||({text:"Pensée sans titre",drawing:"Dessin sans titre",media:"Média sans titre",object:"Objet sans titre"})[kind]};
+   const base={id:crypto.randomUUID(),at,created:Date.now(),author,title:title.trim()||({text:"Pensée sans titre",drawing:"Dessin sans titre",media:"Média sans titre",object:"Objet sans titre","image-link":"Image externe"})[kind]};
    let item:Creation;
    if(kind==="text")item={...base,kind,text:body.trim()};
    else if(kind==="object")item={...base,kind,shape,color};
    else if(kind==="drawing"){
     if(!hasStroke.current||!sketch.current)throw Error("Dessine quelque chose avant de le déposer.");
     item={...base,kind,mime:"image/png",data:sketch.current.toDataURL("image/png")};
-   }else{if(!media)throw Error("Choisis d’abord un fichier.");item={...base,kind,...media};}
+   }else if(kind==="image-link"){item={...base,kind,url:body.trim()};}else{if(!media)throw Error("Choisis d’abord un fichier.");item={...base,kind,...media};}
    onMake(readCreation(item));
   }catch(err){setError((err as Error).message);}
  };
  return <Modal title="Déposer une création" onClose={onClose}>
   <form onSubmit={save} className="form">
    <label>Forme d’expression<select value={kind} onChange={e=>{setKind(e.target.value as Creation["kind"]);hasStroke.current=false;setError("");}}>
-    <option value="text">Texte</option><option value="drawing">Dessin</option><option value="media">Image, vidéo ou son</option><option value="object">Objet 3D</option>
+    <option value="text">Texte</option><option value="drawing">Dessin</option><option value="media">Image, vidéo ou son</option><option value="object">Objet 3D</option><option value="image-link">Image externe</option>
    </select></label>
    <label>Titre<input type="text" value={title} maxLength={96} onChange={e=>setTitle(e.target.value)} placeholder="Sans titre si tu préfères"/></label>
    {kind==="text"&&<label>Texte<textarea required maxLength={2400} value={body} onChange={e=>setBody(e.target.value)}/></label>}
+   {kind==="image-link"&&<label>URL HTTPS<input type="url" required value={body} onChange={e=>setBody(e.target.value)}/></label>}
    {kind==="drawing"&&<><canvas className="sketch" aria-label="Surface de dessin" ref={sketch} width={760} height={260} onPointerDown={e=>draw(e,true)} onPointerMove={e=>draw(e)} onPointerUp={()=>{drawing.current=false;}} onPointerCancel={()=>{drawing.current=false;}}/><button type="button" onClick={()=>{const c=sketch.current;if(c)c.getContext("2d")?.clearRect(0,0,c.width,c.height);hasStroke.current=false;}}>Effacer le dessin</button></>}
    {kind==="media"&&<label>Fichier local · 3 Mo max.<input type="file" accept="image/*,video/*,audio/*" onChange={choose}/></label>}
    {kind==="object"&&<div className="pair"><label>Forme<select value={shape} onChange={e=>setShape(e.target.value as Shape)}><option value="crystal">Cristal</option><option value="orb">Sphère</option><option value="ring">Anneau</option></select></label><label>Couleur<input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label></div>}

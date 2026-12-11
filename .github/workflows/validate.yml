@@ -2,8 +2,9 @@ name: Validate SUB ROSA
 on:
   push:
     branches: ['feat/**', main]
+  workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/private-3d-visit']
 permissions:
   contents: read
 jobs:
