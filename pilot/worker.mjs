@@ -1,3 +1,4 @@
+import {generateProcedural} from "./procedural-refuge.mjs";
 import {refugeRepository} from "../src/lib/refuge-persistence.ts";
 import {identity} from "./identity.mjs";
 import {mayView} from "./viewer.mjs";
@@ -25,7 +26,7 @@ async function smallBody(request) {
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,length)));
 }
 
-export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now, authorizeViewer=mayView, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy)) {
+export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now, authorizeViewer=mayView, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy), creatorTransport=fetch) {
   return {async fetch(req,env) {
     const {pathname,searchParams}=new URL(req.url);
     if (req.method==="GET"&&pathname==="/health") {
@@ -47,6 +48,45 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
       const response=json({error:"unauthorized"},401);
       if (reason) response.headers.set("X-Sub-Rosa-Check",reason);
       return response;
+    }
+    const modelMatch=/^\/refuges\/([A-Za-z0-9_-]{1,128})\/models(?:\/([A-Za-z0-9_-]{1,128}))?$/.exec(pathname);
+    if(modelMatch){
+      const [,id,assetId]=modelMatch, repository=refugeRepository(env.DB);
+      const current=await repository.read(id,actor);
+      if(!current)return json({error:"not-found"},404);
+      const owner=current.refuge.owner===actor;
+      if(req.method==="GET"&&assetId){
+        if(!owner&&!current.refuge.revisions.some(r=>r.assetId===assetId))return json({error:"not-found"},404);
+        const row=await env.DB.prepare("SELECT data FROM club_refuge_models WHERE id=? AND refuge_id=? AND owner=?").bind(assetId,id,current.refuge.owner).first();
+        if(!row||typeof row.data!=="string")return json({error:"not-found"},404);
+        return new Response(Uint8Array.from(atob(row.data),c=>c.charCodeAt(0)),{headers:{"Content-Type":"model/gltf-binary","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}});
+      }
+      if(!owner)return json({error:"not-found"},404);
+      if(req.method!=="POST")return json({error:"method-not-allowed"},405);
+      let body;
+      try{body=await smallBody(req);}catch{return json({error:"invalid-body"},400);}
+      if(assetId){
+        if(body?.action!=="accept"||!Number.isSafeInteger(body.expected)||body.expected<1)return json({error:"invalid-event"},400);
+        const row=await env.DB.prepare("SELECT id FROM club_refuge_models WHERE id=? AND refuge_id=? AND owner=? AND data IS NOT NULL").bind(assetId,id,actor).first();
+        if(!row)return json({error:"not-found"},404);
+        if(current.refuge.revisions.some(r=>r.assetId===assetId))return json({error:"already-accepted"},409);
+        try{return json(await repository.change(id,actor,{kind:"accept",assetId,createdAt:clock()},body.expected));}
+        catch(error){return json({error:error.message==="Conflict"?"conflict":"storage-unavailable"},error.message==="Conflict"?409:503);}
+      }
+      if(body?.externalDisclosure!==true||typeof body.intent!=="string"||!body.intent.trim()||body.intent.length>4000)return json({error:"invalid-or-unapproved-intent"},400);
+      // Claim a bounded slot atomically before generation; no private text is stored or logged.
+      const candidate=crypto.randomUUID();
+      const claim=await env.DB.prepare("INSERT INTO club_refuge_models(id,refuge_id,owner,data,created) SELECT ?,?,?,NULL,? WHERE (SELECT COUNT(*) FROM club_refuge_models WHERE refuge_id=?)<20").bind(candidate,id,actor,clock(),id).run();
+      if(claim.meta.changes!==1)return json({error:"model-limit"},409);
+      try{
+        const bytes=await generateProcedural(body.intent,creatorTransport);
+        let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        await env.DB.prepare("UPDATE club_refuge_models SET data=? WHERE id=? AND refuge_id=? AND owner=?").bind(btoa(binary),candidate,id,actor).run();
+        return json({assetId:candidate,provider:"procedural",accepted:false},201);
+      }catch{
+        await env.DB.prepare("DELETE FROM club_refuge_models WHERE id=? AND refuge_id=? AND owner=? AND data IS NULL").bind(candidate,id,actor).run();
+        return json({error:"creator-unavailable-or-invalid-model"},502);
+      }
     }
     const refugeMatch=/^\/refuges\/([A-Za-z0-9_-]{1,128})$/.exec(pathname);
     if(refugeMatch){
