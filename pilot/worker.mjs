@@ -10,7 +10,7 @@ async function smallBody(request) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||"") || !request.body)
     throw Error("invalid-body");
   const reader=request.body.getReader();
-  const bytes=new Uint8Array(10000);
+  const bytes=new Uint8Array(350000);
   let length=0;
   try {
     for (;;) {
@@ -66,13 +66,26 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
     try { parsed=await smallBody(req); } catch { return json({error:"invalid-body"},400); }
     const p=parsed?.payload;
     if(parsed?.kind!=="CREATE"||!p||typeof p.title!=="string"||!p.title.trim()||p.title.length>96||
-       typeof p.text!=="string"||!p.text.trim()||p.text.length>2400||!Array.isArray(p.at)||p.at.length!==4||
+       !Array.isArray(p.at)||p.at.length!==4||
        !p.at.every(n=>typeof n==="number"&&Number.isFinite(n)&&Math.abs(n)<=100000))
       return json({error:"invalid-creation"},400);
     if(Object.hasOwn(p,"author") && p.author!==actor) return json({error:"wrong-author"},403);
+    const kind=p.kind??"text";
+    let content;
+    if(kind==="text"&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=2400) content={kind,text:p.text.trim()};
+    else if(!cataOnce&&kind==="drawing"&&p.mime==="image/png"&&typeof p.data==="string"&&p.data.length<=330000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.data)) {
+      try {
+        const bytes=atob(p.data.slice(22));
+        if(bytes.length<33||bytes.length>245000||bytes.slice(0,8)!=="\x89PNG\r\n\x1a\n"||bytes.slice(12,16)!=="IHDR") throw Error("png");
+        const view=new DataView(Uint8Array.from(bytes.slice(16,24),c=>c.charCodeAt(0)).buffer);
+        const w=view.getUint32(0),h=view.getUint32(4);
+        if(!w||!h||w>1024||h>1024)throw Error("dimensions");
+        content={kind,mime:p.mime,data:p.data};
+      } catch {return json({error:"invalid-drawing"},400);}
+    } else return json({error:"invalid-creation"},400);
     const created=clock();
-    const item={id:crypto.randomUUID(),author:actor,kind:"text",title:p.title.trim(),text:p.text.trim(),at:p.at,created};
-    // Private membership only. There are no public feeds, media uploads, or generated initiatives here.
+    const item={id:crypto.randomUUID(),author:actor,title:p.title.trim(),at:p.at,created,...content};
+    // Private membership only. No public feeds or generated initiatives.
     if(cataOnce) {
       // The write grant can create only one signed contribution and never read. SQLite serializes the check and insert.
       const once=await env.DB.prepare("INSERT INTO club_events(actor,kind,payload,created) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM club_events WHERE actor='Cata R6') RETURNING seq").bind(actor,"CREATE",JSON.stringify(item),created).first();
