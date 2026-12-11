@@ -38,7 +38,7 @@ test("both clients share the same private journal without forged authors",async(
   const sql=new DatabaseSync(":memory:");
   sql.exec(readFileSync(new URL("./schema.sql",import.meta.url),"utf8"));
   const db={prepare(q){const stmt=sql.prepare(q);const wrapped=(args)=>({first:async()=>stmt.get(...args),
-    all:async()=>({results:stmt.all(...args)}),run:async()=>({meta:{last_row_id:Number(stmt.run(...args).lastInsertRowid)}})});
+    all:async()=>({results:stmt.all(...args)}),run:async()=>{const r=stmt.run(...args);return {meta:{last_row_id:Number(r.lastInsertRowid),changes:Number(r.changes)}};}});
     return {bind:(...args)=>wrapped(args),...wrapped([])};}};
   try {
     const visitor="P".repeat(43),visitorHeader="Bearer "+visitor;
@@ -63,6 +63,16 @@ test("both clients share the same private journal without forged authors",async(
     assert.equal((await request("/presence",ca,"POST")).status,200);
     assert.equal((await request("/presence",ga,"POST")).status,200);
     assert.equal((await (await request("/presence",ga)).json()).members.length,2);
+    const refuge={event:{kind:"create",id:"oasis",title:"Oasis",at:[1,2,3,4]},expected:null};
+    assert.equal((await request("/refuges/oasis",null)).status,401);
+    assert.equal((await request("/refuges/oasis",ca,"POST",refuge)).status,200);
+    assert.equal((await request("/refuges/oasis",ga)).status,404);
+    assert.equal((await request("/refuges/oasis",ga,"POST",{event:{kind:"move",at:[0,0,0,0]},expected:1})).status,404);
+    assert.equal((await request("/refuges/oasis",ca,"POST",{event:{kind:"invite",member:"Gérard"},expected:1})).status,200);
+    assert.equal((await request("/refuges/oasis",ga)).status,200);
+    assert.equal((await request("/refuges/oasis",ca,"POST",{event:{kind:"revoke",member:"Gérard"},expected:1})).status,409);
+    assert.equal((await request("/refuges/oasis",ca,"POST",{event:{kind:"revoke",member:"Gérard"},expected:2})).status,200);
+    assert.equal((await request("/refuges/oasis",ga)).status,404);
     const payload={title:"Fixture",text:"Fixture",at:[1,2,3,4]};
     assert.equal((await request("/events",ca,"POST",{kind:"CREATE",payload:{...payload,author:"Gérard"}})).status,403);
     assert.equal((await request("/events",ca,"POST",{kind:"CREATE",payload:{...payload,at:[1,2,3,100001]}})).status,400);
