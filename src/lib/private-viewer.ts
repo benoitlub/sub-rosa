@@ -33,7 +33,7 @@ export function visitorCreations(value: unknown): Creation[] {
     if (!row || row.kind !== "CREATE" || !["Clochette","Gérard","Cata R6"].includes(row.actor)) continue;
     try {
       const item = readCreation(row.payload);
-      if (item.kind === "text" && item.author === row.actor) items.set(item.id, item);
+      if ((item.kind === "text" || item.kind === "drawing") && item.author === row.actor) items.set(item.id, item);
     } catch { /* ignore only the malformed creation */ }
   }
   return [...items.values()];
