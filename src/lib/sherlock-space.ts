@@ -9,7 +9,7 @@ export const MIME=/^(image\/(png|jpeg|webp|gif|avif)|video\/(mp4|webm|ogg|quickt
 export const MAX_FILE=3_000_000;
 export type Shape="orb"|"crystal"|"ring";
 export type Creation = { id:string; at:Vec4; author:Author; title:string; created:number } & (
- {kind:"text"; text:string} | {kind:"media"|"drawing"; mime:string; data:string} | {kind:"object"; shape:Shape; color:string});
+ {kind:"text"; text:string} | {kind:"image-link"; url:string} | {kind:"media"|"drawing"; mime:string; data:string} | {kind:"object"; shape:Shape; color:string});
 export type Group = {id:string; members:[Member,Member,Member]; at:Vec4; opened:number};
 export type Event = {type:"place"; item:Creation} | {type:"move"; id:string; at:Vec4} |
  {type:"gather"; group:Group} | {type:"disperse"; id:string};
@@ -25,6 +25,7 @@ export function readCreation(raw:unknown):Creation {
     typeof c.title!=="string"||!c.title.trim()||c.title.length>96||typeof c.created!=="number"||!Number.isFinite(c.created)||c.created<0||c.created>8.64e15)throw Error("Métadonnées invalides.");
  const base={ id:c.id, at:[...c.at] as Vec4, author:c.author as Author, title:c.title, created:c.created };
  if(c.kind==="text"&&typeof c.text==="string"&&c.text.trim()&&c.text.length<=2400)return {...base,kind:c.kind,text:c.text};
+ if(c.kind==="image-link"&&typeof c.url==="string"&&c.url.length<=2048){const u=new URL(c.url);if(u.protocol==="https:"&&!u.username&&!u.password&&!u.port)return {...base,kind:c.kind,url:u.href};}
  if(c.kind==="object"&&["orb","crystal","ring"].includes(String(c.shape))&&typeof c.color==="string"&&/^#[a-f0-9]{6}$/i.test(c.color))return {...base,kind:c.kind,shape:c.shape as Shape,color:c.color};
  if((c.kind==="media"||c.kind==="drawing")&&typeof c.mime==="string"&&MIME.test(c.mime)&&
     (c.kind!=="drawing"||c.mime==="image/png")&&typeof c.data==="string"&&c.data.length<=(MAX_FILE*4/3+200)&&
