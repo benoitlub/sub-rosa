@@ -24,3 +24,8 @@ it("projects authenticated PNG drawings",()=>{
  const {text,...expected}=drawing;
  expect(visitorCreations({events:[{actor:"Clochette",kind:"CREATE",payload:drawing}]})).toEqual([expected]);
 });
+
+it("projects image links without loading them",()=>{
+ const {text,...base}=valid;const item={...base,kind:"image-link",url:"https://example.com/meme.png"};
+ expect(visitorCreations({events:[{actor:"Clochette",kind:"CREATE",payload:item}]})).toEqual([item]);
+});
