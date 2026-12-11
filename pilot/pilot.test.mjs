@@ -37,8 +37,9 @@ test("cryptographic binding to two specific repositories and only the permitted 
 test("both clients share the same private journal without forged authors",async()=>{
   const sql=new DatabaseSync(":memory:");
   sql.exec(readFileSync(new URL("./schema.sql",import.meta.url),"utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0001_refuges.sql",import.meta.url),"utf8"));
   const db={prepare(q){const stmt=sql.prepare(q);const wrapped=(args)=>({first:async()=>stmt.get(...args),
-    all:async()=>({results:stmt.all(...args)}),run:async()=>({meta:{last_row_id:Number(stmt.run(...args).lastInsertRowid)}})});
+    all:async()=>({results:stmt.all(...args)}),run:async()=>{const r=stmt.run(...args);return {meta:{last_row_id:Number(r.lastInsertRowid),changes:Number(r.changes)}};}});
     return {bind:(...args)=>wrapped(args),...wrapped([])};}};
   try {
     const visitor="P".repeat(43),visitorHeader="Bearer "+visitor;
@@ -53,6 +54,22 @@ test("both clients share the same private journal without forged authors",async(
       const req=new Request("https://test.invalid"+path,{method,headers:{...(auth?{Authorization:auth}:{}),...(payload?{"content-type":"application/json"}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
       return gateway.fetch(req,{DB:db});
     }
+    const refuge="/refuges/clochette-home";
+    const create={event:{kind:"create",id:"clochette-home",title:"Refuge",at:[1,2,3,4]},expected:null};
+    assert.equal((await request(refuge,null)).status,401);
+    assert.equal((await request(refuge,onceHeader)).status,401);
+    assert.equal((await request(refuge,visitorHeader)).status,401);
+    assert.equal((await request(refuge,ca,"POST",create)).status,201);
+    assert.equal((await request(refuge,ga)).status,404);
+    assert.equal((await request(refuge,ca)).status,200);
+    assert.equal((await request(refuge,ga,"POST",{event:{kind:"move",at:[0,0,0,0]},expected:1})).status,404);
+    assert.equal((await request(refuge,ca,"POST",{event:{kind:"invite",member:"Gérard"},expected:1})).status,200);
+    assert.equal((await request(refuge,ga)).status,200);
+    assert.equal((await request(refuge,ga,"POST",{event:{kind:"move",at:[0,0,0,0]},expected:2})).status,404);
+    assert.equal((await request(refuge,ca,"POST",{event:{kind:"move",at:[0,0,0,0]},expected:1})).status,409);
+    assert.equal((await request(refuge,ca,"POST",{event:{kind:"accept",assetId:"unverified",createdAt:1},expected:2})).status,400);
+    assert.equal((await request(refuge,ca,"POST",{event:{kind:"revoke",member:"Gérard"},expected:2})).status,200);
+    assert.equal((await request(refuge,ga)).status,404);
     assert.equal((await request("/health")).status,200);
     assert.equal((await request("/events")).status,401);
     assert.equal((await request("/presence")).status,401);
@@ -84,5 +101,14 @@ test("both clients share the same private journal without forged authors",async(
     const afterCata=await (await request("/viewer/events",visitorHeader)).json();
     assert.equal(afterCata.events.length,2);
     assert.equal(afterCata.events[1].payload.author,"Cata R6");
+    const drawing={title:"Test local",kind:"drawing",mime:"image/png",data:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=",at:[1,2,3,4]};
+    assert.equal((await request("/events",ca,"POST",{kind:"CREATE",payload:{...drawing,data:"data:image/png;base64,AAAA"}})).status,400);
+    assert.equal((await request("/events",ca,"POST",{kind:"CREATE",payload:drawing})).status,201);
+    const drawings=await (await request("/viewer/events",visitorHeader)).json();
+    assert.equal(drawings.events.at(-1).payload.kind,"drawing");
+    assert.equal(drawings.events.at(-1).payload.author,"Clochette");
+    const link={title:"Trouvaille",kind:"image-link",url:"https://example.com/meme.png",at:[1,2,3,4]};
+    assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:{...link,url:"javascript:alert(1)"}})).status,400);
+    assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:link})).status,201);
   } finally {sql.close();}
 });
