@@ -234,7 +234,7 @@ function readMedia(file:File):Promise<string>{
  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error("Ce fichier n’a pas pu être lu."));reader.readAsDataURL(file);});
 }
 function Composer({at,onClose,onMake}:{at:Vec4;onClose:()=>void;onMake:(item:Creation)=>void}){
- const [kind,setKind]=useState<Creation["kind"]>("text");
+ const [kind,setKind]=useState<Exclude<Creation["kind"],"image-link">>("text");
  const [title,setTitle]=useState(""),[body,setBody]=useState(""),[author,setAuthor]=useState<Author>("Visiteur");
  const [shape,setShape]=useState<Shape>("crystal"),[color,setColor]=useState("#e9b59a");
  const [media,setMedia]=useState<{data:string;mime:string}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -271,7 +271,7 @@ function Composer({at,onClose,onMake}:{at:Vec4;onClose:()=>void;onMake:(item:Cre
  };
  return <Modal title="Déposer une création" onClose={onClose}>
   <form onSubmit={save} className="form">
-   <label>Forme d’expression<select value={kind} onChange={e=>{setKind(e.target.value as Creation["kind"]);hasStroke.current=false;setError("");}}>
+   <label>Forme d’expression<select value={kind} onChange={e=>{setKind(e.target.value as Exclude<Creation["kind"],"image-link">);hasStroke.current=false;setError("");}}>
     <option value="text">Texte</option><option value="drawing">Dessin</option><option value="media">Image, vidéo ou son</option><option value="object">Objet 3D</option>
    </select></label>
    <label>Titre<input type="text" value={title} maxLength={96} onChange={e=>setTitle(e.target.value)} placeholder="Sans titre si tu préfères"/></label>
