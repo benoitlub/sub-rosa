@@ -1,4 +1,4 @@
-import {evolve,canVisit} from "./refuge-state";
+import {evolve,canVisit} from "./refuge-state.ts";
 import type {Refuge,RefugeEvent} from "./refuge-state";
 type Row={payload:string;version:number};
 type Statement={bind(...values:unknown[]):Statement;first<T>():Promise<T|null>;run():Promise<{meta:{changes:number}}>};
