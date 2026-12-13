@@ -73,11 +73,11 @@ function StandardExhibit({item,angle,slice,onOpen}:{item:Creation;angle:number;s
  <mesh onClick={e=>{e.stopPropagation();onOpen();}}><planeGeometry args={[2.8,1.4]}/><meshBasicMaterial map={texture} transparent opacity={alpha} side={T.DoubleSide} depthWrite={false}/></mesh>}
  </group>;
 }
-function Exhibit({item,angle,slice,bass,onOpen}:{item:Creation;angle:number;slice:number;bass:MutableRefObject<number>;onOpen:()=>void}){
+function Exhibit({item,angle,slice,bass,onOpen,scattered,onScatter}:{item:Creation;angle:number;slice:number;bass:MutableRefObject<number>;onOpen:()=>void;scattered:boolean;onScatter:()=>void}){
  if(item.kind==="text"||item.kind==="drawing"||item.kind==="image-link"||(item.kind==="media"&&item.mime.startsWith("image/"))){
   const [x,y,z,w]=project(item.at,angle),alpha=neighborhood(w,slice);
   if(alpha<=.05)return null;
-  return <ParticleTrace item={item} at={[x,y,z]} alpha={alpha} color={colorFor(item.author)} bass={bass} onOpen={onOpen}/>;
+  return <ParticleTrace item={item} at={[x,y,z]} alpha={alpha} color={colorFor(item.author)} bass={bass} onOpen={onOpen} scattered={scattered} onScatter={onScatter}/>;
  }
  return <StandardExhibit item={item} angle={angle} slice={slice} onOpen={onOpen}/>;
 }
@@ -134,7 +134,7 @@ function SpatialLandmarks(){
   {([[18,0,0],[-18,0,0],[0,0,18],[0,0,-18],[0,14,0],[0,-14,0]] as [number,number,number][]).map((at,i)=><EtherCloud key={i} at={at} count={150} radius={1.1} color={["#e9b9ff","#e9b9ff","#8bd9ef","#8bd9ef","#f4d7a1","#f4d7a1"][i]}/>)}
  </group>;
 }
-function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels,bass}:{travel:number;bass:MutableRefObject<number>;labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
+function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels,bass,scattered,toggleStars}:{scattered:ReadonlySet<string>;toggleStars:(id:string)=>void;travel:number;bass:MutableRefObject<number>;labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
  const {camera,size}=useThree();
  const controls=useRef<any>(null);
  const focus=useRef<T.Mesh>(null);
@@ -213,7 +213,7 @@ function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels,b
   <directionalLight position={[5,7,9]} color="#fff4e8" intensity={2.25}/>
   <SpatialLandmarks/>
   <Stars radius={160} depth={120} count={280} factor={1.1} saturation={.15} fade speed={0}/>
-  {space.items.map(item=><Exhibit key={item.id} item={item} angle={angle} slice={slice} bass={bass} onOpen={()=>onItem(item.id)}/>)}
+  {space.items.map(item=><Exhibit key={item.id} item={item} angle={angle} slice={slice} bass={bass} onOpen={()=>onItem(item.id)} scattered={scattered.has(item.id)} onScatter={()=>toggleStars(item.id)}/>)}
   {space.groups.map(group=><Constellation key={group.id} group={group} angle={angle} slice={slice} onOpen={()=>onGroup(group.id)}/>)}
   {cursor&&<mesh ref={focus}><octahedronGeometry args={[.19,0]}/><meshBasicMaterial color="#f4dbac" wireframe depthTest={false}/></mesh>}
   <OrbitControls ref={controls} enableDamping dampingFactor={.09} enabled={true} minDistance={.6} maxDistance={650} enablePan screenSpacePanning />
@@ -398,6 +398,10 @@ export default function Home(){
  const [help,setHelp]=useState(false),[contemplate,setContemplate]=useState(false);
  const [more,setMore]=useState(false),[musicOpen,setMusicOpen]=useState(false);
  const bass=useRef(0);
+ const [scattered,setScattered]=useState<ReadonlySet<string>>(()=>new Set());
+ const toggleStars=useCallback((id:string)=>setScattered(current=>{
+  const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;
+ }),[]);
  const dock=useRef<HTMLElement>(null),moreButton=useRef<HTMLButtonElement>(null);
  useEffect(()=>{
   if(!more)return;
@@ -510,7 +514,7 @@ export default function Home(){
  return <main className="space">
   <div className="viewport" aria-label="Volume Sub Rosa">
    <Canvas camera={{position:[0,1.3,8.5],near:.05,far:300000,fov:50}} dpr={[1,1.5]} gl={{antialias:true}} fallback={<p className="no-gl">La 3D est indisponible ici. Les créations restent accessibles dans le répertoire.</p>}>
-    <Suspense fallback={null}><View travel={travel} face={face} space={space} angle={angle} slice={slice} cursor={aim?{distance,shift,update:updateCursor}:null} jump={jump} onItem={openItem} onGroup={openGroup} labels={labels.current} bass={bass}/></Suspense>
+    <Suspense fallback={null}><View travel={travel} face={face} space={space} angle={angle} slice={slice} cursor={aim?{distance,shift,update:updateCursor}:null} jump={jump} onItem={openItem} onGroup={openGroup} labels={labels.current} bass={bass} scattered={scattered} toggleStars={toggleStars}/></Suspense>
    </Canvas>
   </div>
   <div className="spatial-labels" style={{visibility:contemplate?"hidden":"visible"}}>
@@ -580,7 +584,7 @@ export default function Home(){
   {selected&&<Modal title={selected.title} onClose={()=>setSelection(null)}>
    <p className="hint">Signature : {selected.author} · {privateViewer?"Identité vérifiée":"Dépôt manuel"}</p>
    <div className="media"><CreationContent item={selected}/></div>
-   <div className="row"><button onClick={()=>{locate(selected);setSelection(null);}}>Retrouver dans le volume</button>{!privateViewer&&<button onClick={()=>{setSelection(null);enterAim("move",selected.id);}}>Déplacer</button>}<button onClick={()=>void share(selected)}>Partager le fichier</button></div>
+   <div className="row"><button onClick={()=>{locate(selected);setSelection(null);}}>Retrouver dans le volume</button>{(selected.kind==="drawing"||selected.kind==="media"&&selected.mime.startsWith("image/"))&&<button onClick={()=>{toggleStars(selected.id);locate(selected);setSelection(null);}}>{scattered.has(selected.id)?"Recomposer l’image":"Disperser en étoiles"}</button>}{!privateViewer&&<button onClick={()=>{setSelection(null);enterAim("move",selected.id);}}>Déplacer</button>}<button onClick={()=>void share(selected)}>Partager le fichier</button></div>
   </Modal>}
   {chosenGroup&&<Modal title="Constellation temporaire" onClose={()=>setGroupSelection(null)}>
    <p>{chosenGroup.members.join(" · ")}</p><p className="hint">Assemblage manuel de trois membres représentés.</p>
@@ -596,6 +600,7 @@ export default function Home(){
   {help&&<Modal title="Habiter le volume" onClose={()=>setHelp(false)}>
    <p>Glisse pour tourner, fais un geste à deux doigts ou utilise la molette pour approcher. Deux doigts ou le clic droit permettent de déplacer le centre de la vue. Au clavier : flèches ou ZQSD ; espace pour monter.</p>
    {!privateViewer&&<p>Pour déposer, vise le losange puis ajuste la profondeur. Avec « Coordonnées », tu peux viser un point précis en X, Y, Z et W. Les voisinages 4D et les constellations sont dans le menu « … ». La caméra s’active en haut à droite.</p>}
+   <p>Touche une image importée pour la disperser en étoiles. Touche les étoiles pour recomposer l’image. Ce geste existe aussi dans la fiche de la création.</p>
    <p>La caméra du visage est facultative. Le suivi se fait ici, sans enregistrer ni envoyer d’images. {privateViewer?"Cette visite est en lecture seule. Elle n’ouvre pas d’accès d’écriture aux EA.":"Les créations et constellations sont mémorisées dans ce navigateur. Les neuf EA sont représentés, pas connectés."}</p>
   </Modal>}
  </main>;
