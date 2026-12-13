@@ -13,6 +13,8 @@ import {MatterAudio} from "@/components/matter-audio";
 import "@/components/matter.css";
 import {events,record} from "@/lib/space-store";
 import {ClosedVisit,forgetViewerKey,privateViewer,readPrivateCreations,readViewerKey,readOwnerKey,forgetOwnerKey,publishOwnerCreation,ownerCode,rememberOwnerKey,verifyOwnerCode} from "@/lib/private-viewer";
+import {silentBands} from "@/lib/photism-engine";
+import type {Bands} from "@/lib/photism-engine";
 const FaceCamera=lazy(()=>import("@/components/face-camera").then(x=>({default:x.CameraNavigator})));
 const colors=["#f8cc9a","#ffeab7","#f69bc3","#b2b4ff","#8cded0","#76c4da","#e5b4f1","#bded92","#ffa997"];
 const colorFor=(who:Author)=>who==="Visiteur"||who==="Benoît"?"#dcb8ee":colors[MEMBERS.indexOf(who==="Gérard II"?"L’autre Gérard":who)];
@@ -73,11 +75,11 @@ function StandardExhibit({item,angle,slice,onOpen}:{item:Creation;angle:number;s
  <mesh onClick={e=>{e.stopPropagation();onOpen();}}><planeGeometry args={[2.8,1.4]}/><meshBasicMaterial map={texture} transparent opacity={alpha} side={T.DoubleSide} depthWrite={false}/></mesh>}
  </group>;
 }
-function Exhibit({item,angle,slice,bass,onOpen,scattered,onScatter}:{item:Creation;angle:number;slice:number;bass:MutableRefObject<number>;onOpen:()=>void;scattered:boolean;onScatter:()=>void}){
+function Exhibit({item,angle,slice,bass,bands,resonance,onOpen,scattered,onScatter}:{item:Creation;angle:number;slice:number;bass:MutableRefObject<number>;bands:MutableRefObject<Bands>;resonance:boolean;onOpen:()=>void;scattered:boolean;onScatter:()=>void}){
  if(item.kind==="text"||item.kind==="drawing"||item.kind==="image-link"||(item.kind==="media"&&item.mime.startsWith("image/"))){
   const [x,y,z,w]=project(item.at,angle),alpha=neighborhood(w,slice);
   if(alpha<=.05)return null;
-  return <ParticleTrace item={item} at={[x,y,z]} alpha={alpha} color={colorFor(item.author)} bass={bass} onOpen={onOpen} scattered={scattered} onScatter={onScatter}/>;
+  return <ParticleTrace item={item} at={[x,y,z]} alpha={alpha} color={colorFor(item.author)} bass={bass} bands={bands} resonance={resonance} onOpen={onOpen} scattered={scattered} onScatter={onScatter}/>;
  }
  return <StandardExhibit item={item} angle={angle} slice={slice} onOpen={onOpen}/>;
 }
@@ -134,7 +136,7 @@ function SpatialLandmarks(){
   {([[18,0,0],[-18,0,0],[0,0,18],[0,0,-18],[0,14,0],[0,-14,0]] as [number,number,number][]).map((at,i)=><EtherCloud key={i} at={at} count={150} radius={1.1} color={["#e9b9ff","#e9b9ff","#8bd9ef","#8bd9ef","#f4d7a1","#f4d7a1"][i]}/>)}
  </group>;
 }
-function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels,bass,scattered,toggleStars}:{scattered:ReadonlySet<string>;toggleStars:(id:string)=>void;travel:number;bass:MutableRefObject<number>;labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
+function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels,bass,bands,resonance,scattered,toggleStars}:{scattered:ReadonlySet<string>;toggleStars:(id:string)=>void;travel:number;bass:MutableRefObject<number>;bands:MutableRefObject<Bands>;resonance:boolean;labels: Map<string,HTMLButtonElement>;face:[number,number,number]|null;space:Space;angle:number;slice:number;cursor:Cursor|null;jump:Jump|null;onItem:(id:string)=>void;onGroup:(id:string)=>void}){
  const {camera,size}=useThree();
  const controls=useRef<any>(null);
  const focus=useRef<T.Mesh>(null);
@@ -213,7 +215,7 @@ function View({travel,face,space,angle,slice,cursor,jump,onItem,onGroup,labels,b
   <directionalLight position={[5,7,9]} color="#fff4e8" intensity={2.25}/>
   <SpatialLandmarks/>
   <Stars radius={160} depth={120} count={280} factor={1.1} saturation={.15} fade speed={0}/>
-  {space.items.map(item=><Exhibit key={item.id} item={item} angle={angle} slice={slice} bass={bass} onOpen={()=>onItem(item.id)} scattered={scattered.has(item.id)} onScatter={()=>toggleStars(item.id)}/>)}
+  {space.items.map(item=><Exhibit key={item.id} item={item} angle={angle} slice={slice} bass={bass} bands={bands} resonance={resonance} onOpen={()=>onItem(item.id)} scattered={scattered.has(item.id)} onScatter={()=>toggleStars(item.id)}/>)}
   {space.groups.map(group=><Constellation key={group.id} group={group} angle={angle} slice={slice} onOpen={()=>onGroup(group.id)}/>)}
   {cursor&&<mesh ref={focus}><octahedronGeometry args={[.19,0]}/><meshBasicMaterial color="#f4dbac" wireframe depthTest={false}/></mesh>}
   <OrbitControls ref={controls} enableDamping dampingFactor={.09} enabled={true} minDistance={.6} maxDistance={650} enablePan screenSpacePanning />
@@ -397,7 +399,10 @@ export default function Home(){
  const [selection,setSelection]=useState<string|null>(null),[groupSelection,setGroupSelection]=useState<string|null>(null),[library,setLibrary]=useState(false);
  const [help,setHelp]=useState(false),[contemplate,setContemplate]=useState(false);
  const [more,setMore]=useState(false),[musicOpen,setMusicOpen]=useState(false);
- const bass=useRef(0);
+ const bass=useRef(0),bands=useRef(silentBands());
+ const [resonance,setResonance]=useState(false);
+ useEffect(()=>{const stop=(e:KeyboardEvent)=>{if(e.key==="Escape")setResonance(false);};window.addEventListener("keydown",stop);return()=>window.removeEventListener("keydown",stop);},[]);
+ useEffect(()=>{if(!ready)setResonance(false);},[ready]);
  const [scattered,setScattered]=useState<ReadonlySet<string>>(()=>new Set());
  const toggleStars=useCallback((id:string)=>setScattered(current=>{
   const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;
@@ -514,7 +519,7 @@ export default function Home(){
  return <main className="space">
   <div className="viewport" aria-label="Volume Sub Rosa">
    <Canvas camera={{position:[0,1.3,8.5],near:.05,far:300000,fov:50}} dpr={[1,1.5]} gl={{antialias:true}} fallback={<p className="no-gl">La 3D est indisponible ici. Les créations restent accessibles dans le répertoire.</p>}>
-    <Suspense fallback={null}><View travel={travel} face={face} space={space} angle={angle} slice={slice} cursor={aim?{distance,shift,update:updateCursor}:null} jump={jump} onItem={openItem} onGroup={openGroup} labels={labels.current} bass={bass} scattered={scattered} toggleStars={toggleStars}/></Suspense>
+    <Suspense fallback={null}><View travel={travel} face={face} space={space} angle={angle} slice={slice} cursor={aim?{distance,shift,update:updateCursor}:null} jump={jump} onItem={openItem} onGroup={openGroup} labels={labels.current} bass={bass} bands={bands} resonance={resonance} scattered={scattered} toggleStars={toggleStars}/></Suspense>
    </Canvas>
   </div>
   <div className="spatial-labels" style={{visibility:contemplate?"hidden":"visible"}}>
@@ -553,7 +558,8 @@ export default function Home(){
     {!privateViewer&&<button disabled={!ready} onClick={()=>{setMore(false);enterAim("group");}}><Users size={18} aria-hidden="true"/> Former une constellation</button>}
     {privateViewer&&viewerKey&&!ownerReady&&<button onClick={()=>{setMore(false);setCodeError("");setCodeOpen(true);}}><Plus size={18} aria-hidden="true"/> Activer le dépôt</button>}
     {privateViewer&&viewerKey&&<button onClick={leaveViewer}><X size={18} aria-hidden="true"/> Fermer la visite privée</button>}
-    {ready&&<button onClick={()=>{setMore(false);setMusicOpen(!musicOpen);}}><Music2 size={18} aria-hidden="true"/> Musique du volume</button>}
+    {ready&&<button aria-pressed={resonance} onClick={()=>{setResonance(v=>!v);setMore(false);}}><Aperture size={18} aria-hidden="true"/> {resonance?"Arrêter la résonance":"Résonance Photism"}</button>}
+    {ready&&<button onClick={()=>{setMore(false);setMusicOpen(!musicOpen);}}> <Music2 size={18} aria-hidden="true"/> Musique du volume</button>}
     <button aria-pressed={layers} onClick={()=>{setMore(false);setLayers(!layers);}}><Orbit size={18} aria-hidden="true"/> Voisinages 4D</button>
     <button onClick={()=>{setMore(false);if(faceOn)stopFace();else setFaceOn(true);}}><Camera size={18} aria-hidden="true"/>{faceOn?"Désactiver le suivi du visage":"Activer le suivi du visage"}</button>
     <button onClick={()=>{setMore(false);setHelp(true);}}><CircleHelp size={18} aria-hidden="true"/> Aide à la navigation</button>
@@ -562,7 +568,8 @@ export default function Home(){
   {!aim&&!layers&&!more&&<div className={contemplate?"travel-controls travel-quiet":"travel-controls"} role="group" aria-label="Déplacement">
    {([1,-1] as const).map(dir=><button key={dir} className="icon quiet-icon" title={dir===1?"Maintenir pour avancer":"Maintenir pour reculer"} aria-label={dir===1?"Avancer (maintenir)":"Reculer (maintenir)"} data-travelling={travel===dir} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setTravel(dir);}} onPointerUp={()=>setTravel(0)} onPointerCancel={()=>setTravel(0)} onLostPointerCapture={()=>setTravel(0)} onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();setTravel(dir);}}} onKeyUp={()=>setTravel(0)} onBlur={()=>setTravel(0)}>{dir===1?<ChevronUp size={19}/>:<ChevronDown size={19}/>}</button>)}
   </div>}
-  <MatterAudio open={musicOpen&&!contemplate} active={ready} onClose={()=>setMusicOpen(false)} bass={bass}/>
+  {resonance&&<button className="icon quiet-icon" style={{position:"fixed",top:"max(70px, env(safe-area-inset-top))",right:"12px",zIndex:12}} aria-label="Arrêter la résonance" title="Retour au calme" onClick={()=>setResonance(false)}>↺</button>}
+  <MatterAudio open={musicOpen&&!contemplate} active={ready} onClose={()=>setMusicOpen(false)} bass={bass} bands={bands}/>
   <p className="toast" role="status">{status||(privateViewer?(space.items.length>0?viewerStatus:""):(!ready?"Ouverture de la mémoire locale…":""))}</p>
   {codeOpen&&viewerKey&&<Modal title="Activer le dépôt privé" onClose={()=>{if(!checkingCode){setCodeOpen(false);setCode("");setCodeError("");}}}>
    <form className="composer" onSubmit={activateDeposit}>
