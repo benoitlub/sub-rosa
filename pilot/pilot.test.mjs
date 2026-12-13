@@ -148,6 +148,10 @@ test("both clients share the same private journal without forged authors",async(
     assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:{...link,url:"javascript:alert(1)"}})).status,400);
     assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:link})).status,201);
     const ownerRoute="/owner/first-trace";
+    for(const header of [null,visitorHeader,ca,ga])
+      assert.equal((await request("/owner/access",header)).status,401);
+    assert.equal((await request("/owner/access",ownerHeader)).status,204);
+    assert.equal((await request("/owner/access",ownerHeader,"POST")).status,405);
     const quote={kind:"CREATE",payload:{title:"Ma citation",text:"Une ligne.\nUne autre. ",at:[-2.75,4,0,0.5]}};
     for (const header of [null,visitorHeader,onceHeader,ca,ga])
       assert.equal((await request(ownerRoute,header,"POST",quote)).status,401);

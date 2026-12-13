@@ -16,3 +16,4 @@
 .matter-audio input{width:100%; min-height:44px}
 .matter-audio audio{width:100%;height:40px}
 .matter-audio p{margin:4px 0;overflow-wrap:anywhere}
+.matter-audio meter{width:100%;height:12px;accent-color:#e4b7f4}

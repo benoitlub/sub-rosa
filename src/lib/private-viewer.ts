@@ -5,25 +5,33 @@ const storageName = "sub-rosa-private-visit-v1";
 const ownerStorageName = "sub-rosa-owner-once-v1";
 const isKey = (s: string) => /^[A-Za-z0-9_-]{43}$/.test(s);
 
-// Only enabled in the build served on the dedicated, isolated Worker origin.
+let currentViewer="",currentOwner="";
+export function parseVisitFragment(hash:string): {viewer:string;owner:string}|null {
+  const combined=/^#entree=([A-Za-z0-9_-]{43})[.]([A-Za-z0-9_-]{43})$/.exec(hash);
+  const legacy=/^#visit=([A-Za-z0-9_-]{43})(?:&(amp;)?depot=([A-Za-z0-9_-]{43}))?$/.exec(hash);
+  if(combined)return {viewer:combined[1],owner:combined[2]};
+  return legacy?{viewer:legacy[1],owner:legacy[3]??""}:null;
+}
+// Enabled only on the dedicated private origin; secrets never enter the query or history.
 export function readViewerKey(): string {
   if (!privateViewer) return "";
-  const parsed = /^#visit=([A-Za-z0-9_-]{43})(?:&depot=([A-Za-z0-9_-]{43}))?$/.exec(location.hash);
-  if (parsed) {
-    const [,fromLink,owner] = parsed;
-    if (owner) try { sessionStorage.setItem(ownerStorageName, owner); } catch { /* ephemeral only */ }
-    history.replaceState(null, "", location.pathname + location.search);
-    try { sessionStorage.setItem(storageName, fromLink); } catch { /* ephemeral only */ }
-    return fromLink;
+  const parsed=parseVisitFragment(location.hash);
+  if(parsed) {
+    currentViewer=parsed.viewer;
+    if(parsed.owner)rememberOwnerKey(parsed.owner);
+    try { sessionStorage.setItem(storageName, parsed.viewer); } catch { /* memory stays available */ }
+    history.replaceState(null,"",location.pathname+location.search);
+    return currentViewer;
   }
-  try {
-    const saved = sessionStorage.getItem(storageName) ?? "";
-    return isKey(saved) ? saved : "";
-  } catch { return ""; }
+  if(currentViewer)return currentViewer;
+  try { const saved=sessionStorage.getItem(storageName)??"";return isKey(saved)?saved:""; }
+  catch { return ""; }
 }
 
 export function forgetViewerKey() {
-  try { sessionStorage.removeItem(storageName); sessionStorage.removeItem(ownerStorageName); } catch { /* already unavailable */ }
+  currentViewer="";
+  forgetOwnerKey();
+  try { sessionStorage.removeItem(storageName); } catch { /* already unavailable */ }
 }
 
 export class ClosedVisit extends Error {}
@@ -55,9 +63,28 @@ export async function readPrivateCreations(key: string, signal: AbortSignal) {
 
 export function readOwnerKey():string {
   if(!privateViewer)return "";
+  if(currentOwner)return currentOwner;
   try{const key=sessionStorage.getItem(ownerStorageName)??"";return isKey(key)?key:"";}catch{return "";}
 }
-export function forgetOwnerKey(){try{sessionStorage.removeItem(ownerStorageName);}catch{/* unavailable */}}
+export function rememberOwnerKey(key:string){
+  currentOwner=key;
+  try{sessionStorage.setItem(ownerStorageName,key);}catch{/* memory stays available */}
+}
+export function forgetOwnerKey(){currentOwner="";try{sessionStorage.removeItem(ownerStorageName);}catch{/* unavailable */}}
+export function ownerCode(input:string):string {
+  const value=input.trim();
+  if(isKey(value))return value;
+  try {
+    const url=new URL(value);
+    if(url.origin!==location.origin)return "";
+    return parseVisitFragment(url.hash)?.owner??"";
+  }catch{return "";}
+}
+export async function verifyOwnerCode(key:string) {
+  const result=await fetch("./owner/access",{headers:{Authorization:"Bearer "+key},cache:"no-store",
+    redirect:"error",credentials:"omit",referrerPolicy:"no-referrer"});
+  return result.status===204;
+}
 
 export async function publishOwnerQuote(key:string,item:{title:string;text:string;at:number[]}){
   const response=await fetch("./owner/first-trace",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},

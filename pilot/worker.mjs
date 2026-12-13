@@ -43,6 +43,11 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
     const cataOnce=pathname==="/cata/first-trace";
     const ownerOnce=pathname==="/owner/first-trace";
     const header=req.headers.get("Authorization");
+    if(pathname==="/owner/access") {
+      if(req.method!=="GET")return json({error:"method-not-allowed"},405);
+      if(!await authorizeOwner(header,clock()))return json({error:"unauthorized"},401);
+      return new Response(null,{status:204,headers:{"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
+    }
     if((cataOnce||ownerOnce) && req.method!=="POST")return json({error:"method-not-allowed"},405);
     const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : await authenticate(header,stage=>{reason=stage;});
     if (!actor) {

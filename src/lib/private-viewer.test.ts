@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { visitorCreations } from "./private-viewer";
+import { parseVisitFragment, visitorCreations } from "./private-viewer";
 
 const valid={id:"initial",title:"Test uniquement",text:"Fixture locale",kind:"text",author:"Clochette",at:[1,2,3,4],created:1};
 describe("private journal projection",()=>{
@@ -28,4 +28,12 @@ it("projects authenticated PNG drawings",()=>{
 it("projects image links without loading them",()=>{
  const {text,...base}=valid;const item={...base,kind:"image-link",url:"https://example.com/meme.png"};
  expect(visitorCreations({events:[{actor:"Clochette",kind:"CREATE",payload:item}]})).toEqual([item]);
+});
+
+it("accepts a single launcher-safe fragment and keeps old visit links read-only",()=>{
+ const viewer="V".repeat(43), owner="O".repeat(43);
+ expect(parseVisitFragment("#entree="+viewer+"."+owner)).toEqual({viewer,owner});
+ expect(parseVisitFragment("#visit="+viewer+"&depot="+owner)).toEqual({viewer,owner});
+ expect(parseVisitFragment("#visit="+viewer)).toEqual({viewer,owner:""});
+ expect(parseVisitFragment("#entree="+viewer)).toBeNull();
 });

@@ -11,7 +11,7 @@ import {ParticleTrace} from "@/components/particle-trace";
 import {MatterAudio} from "@/components/matter-audio";
 import "@/components/matter.css";
 import {events,record} from "@/lib/space-store";
-import {ClosedVisit,forgetViewerKey,privateViewer,readPrivateCreations,readViewerKey,readOwnerKey,forgetOwnerKey,publishOwnerQuote} from "@/lib/private-viewer";
+import {ClosedVisit,forgetViewerKey,privateViewer,readPrivateCreations,readViewerKey,readOwnerKey,forgetOwnerKey,publishOwnerQuote,ownerCode,rememberOwnerKey,verifyOwnerCode} from "@/lib/private-viewer";
 const FaceCamera=lazy(()=>import("@/components/face-camera").then(x=>({default:x.CameraNavigator})));
 const colors=["#f8cc9a","#ffeab7","#f69bc3","#b2b4ff","#8cded0","#76c4da","#e5b4f1","#bded92","#ffa997"];
 const colorFor=(who:Author)=>who==="Visiteur"||who==="Benoît"?"#dcb8ee":colors[MEMBERS.indexOf(who==="Gérard II"?"L’autre Gérard":who)];
@@ -338,9 +338,21 @@ export default function Home(){
  const [viewerKey,setViewerKey]=useState(readViewerKey);
  const [ownerKey,setOwnerKey]=useState(readOwnerKey);
  const [ownerOpen,setOwnerOpen]=useState(false),[journalRefresh,setJournalRefresh]=useState(0);
+ const [codeOpen,setCodeOpen]=useState(false),[code,setCode]=useState(""),[codeError,setCodeError]=useState(""),[checkingCode,setCheckingCode]=useState(false);
+ const hasOwnerTrace=space.items.some(item=>item.author==="Benoît");
+ async function activateDeposit(e:FormEvent){
+  e.preventDefault();if(checkingCode)return;
+  const key=ownerCode(code);if(!key){setCodeError("Colle le lien de dépôt complet ou le code privé.");return;}
+  setCheckingCode(true);setCodeError("");
+  try{
+   if(!await verifyOwnerCode(key)){setCodeError("Le code de dépôt n’est pas valide ou a expiré.");return;}
+   rememberOwnerKey(key);setOwnerKey(key);setCode("");setCodeOpen(false);setOwnerOpen(true);
+  }catch{setCodeError("Impossible de vérifier le code. Réessaie dans un instant.");}
+  finally{setCheckingCode(false);}
+ }
  const [viewerStatus,setViewerStatus]=useState("Connexion au journal privé…");
  const leaveViewer=()=>{
-  forgetViewerKey();setViewerKey("");setOwnerKey("");setOwnerOpen(false);setReady(false);setSelection(null);setLibrary(false);setMore(false);setMusicOpen(false);
+  forgetViewerKey();setViewerKey("");setOwnerKey("");setOwnerOpen(false);setCodeOpen(false);setCode("");setReady(false);setSelection(null);setLibrary(false);setMore(false);setMusicOpen(false);
   live.current=initialSpace();setSpace(live.current);
  };
  const [angle,setAngle]=useState(0),[slice,setSlice]=useState(0),[layers,setLayers]=useState(false);
@@ -393,7 +405,7 @@ export default function Home(){
    }catch(error){
     if(controller.signal.aborted)return;
     if(error instanceof ClosedVisit){
-     forgetViewerKey();setViewerKey("");setOwnerKey("");setOwnerOpen(false);setReady(false);setSelection(null);setLibrary(false);setMusicOpen(false);
+     forgetViewerKey();setViewerKey("");setOwnerKey("");setOwnerOpen(false);setCodeOpen(false);setCode("");setReady(false);setSelection(null);setLibrary(false);setMusicOpen(false);
      live.current=initialSpace();setSpace(live.current);
     }else{
      setViewerStatus("Journal temporairement indisponible. Nouvelle tentative automatique.");
@@ -498,11 +510,12 @@ export default function Home(){
   </section>}
   {!contemplate&&<nav ref={dock} className="tools" aria-label="Gestes du club">
    {!privateViewer&&<button className="primary deposit" disabled={!ready||!!aim} onClick={()=>{setMore(false);enterAim("creation");}}><Plus size={19} aria-hidden="true"/> <span>Déposer</span></button>}
-   {privateViewer&&viewerKey&&ownerKey&&ready&&!space.items.some(item=>item.author==="Benoît")&&<button className="primary deposit" onClick={()=>{setMore(false);setOwnerOpen(true);}}><Plus size={19} aria-hidden="true"/> <span>Importer ma citation</span></button>}
+   {privateViewer&&viewerKey&&ownerKey&&ready&&!hasOwnerTrace&&<button className="primary deposit" onClick={()=>{setMore(false);setOwnerOpen(true);}}><Plus size={19} aria-hidden="true"/> <span>Importer ma citation</span></button>}
    <button className="icon quiet-icon" disabled={!!aim||(privateViewer&&!ready)} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>{setMore(false);setLibrary(true);}}><Search size={19}/></button>
    <button ref={moreButton} className="icon quiet-icon" disabled={!!aim} title="Autres commandes" aria-label="Autres commandes" aria-expanded={more} aria-controls={more?"club-commands":undefined} onClick={()=>setMore(!more)}><Ellipsis size={22}/></button>
    {more&&<div id="club-commands" className="command-panel" aria-label="Autres commandes">
     {!privateViewer&&<button disabled={!ready} onClick={()=>{setMore(false);enterAim("group");}}><Users size={18} aria-hidden="true"/> Former une constellation</button>}
+    {privateViewer&&viewerKey&&!ownerKey&&!hasOwnerTrace&&<button onClick={()=>{setMore(false);setCodeError("");setCodeOpen(true);}}><Plus size={18} aria-hidden="true"/> Activer le dépôt</button>}
     {privateViewer&&viewerKey&&<button onClick={leaveViewer}><X size={18} aria-hidden="true"/> Fermer la visite privée</button>}
     {ready&&<button onClick={()=>{setMore(false);setMusicOpen(!musicOpen);}}><Music2 size={18} aria-hidden="true"/> Musique du volume</button>}
     <button aria-pressed={layers} onClick={()=>{setMore(false);setLayers(!layers);}}><Orbit size={18} aria-hidden="true"/> Voisinages 4D</button>
@@ -515,6 +528,14 @@ export default function Home(){
   </div>}
   <MatterAudio open={musicOpen&&!contemplate} active={ready} onClose={()=>setMusicOpen(false)} bass={bass}/>
   <p className="toast" role="status">{status||(privateViewer?(space.items.length>0?viewerStatus:""):(!ready?"Ouverture de la mémoire locale…":""))}</p>
+  {codeOpen&&viewerKey&&<Modal title="Activer le dépôt privé" onClose={()=>{if(!checkingCode){setCodeOpen(false);setCode("");setCodeError("");}}}>
+   <form className="composer" onSubmit={activateDeposit}>
+    <p>Colle ton lien de dépôt complet ou le code reçu avec celui-ci. Un lien de visite ne donne pas le droit de déposer.</p>
+    <label>Lien ou code privé<input value={code} type="password" onChange={e=>setCode(e.target.value)} autoComplete="off" disabled={checkingCode} required /></label>
+    {codeError&&<p role="alert">{codeError}</p>}
+    <button className="primary" type="submit" disabled={checkingCode||!code.trim()}>{checkingCode?"Vérification…":"Activer le dépôt"}</button>
+   </form>
+  </Modal>}
   {ownerOpen&&viewerKey&&ownerKey&&<OwnerQuote grant={ownerKey} onClose={()=>setOwnerOpen(false)} onSaved={()=>{forgetOwnerKey();setOwnerKey("");setOwnerOpen(false);setJournalRefresh(n=>n+1);setStatus("Ta citation est dans le journal privé.");}}/>}
   {composer&&<Composer at={composer} onClose={()=>setComposer(null)} onMake={item=>{if(commit({type:"place",item})){if(Math.abs(project(item.at,angle)[3]-slice)>1)locate(item);setComposer(null);setStatus(local?"Création déposée.":"Création déposée pour cette session.");}}}/>}
   {gatherAt&&<Modal title="Une constellation, pour un moment" onClose={()=>setGatherAt(null)}>

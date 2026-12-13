@@ -63,18 +63,20 @@ void main(){
  float t=time*.52+phase*6.283;
  vec3 curl=vec3(sin(t+position.y*3.),cos(t+position.x*2.7),sin(t*1.17));
  p.xy+=dir*touch*(.23+phase*.42); p.z+=touch*(phase-.38)*.97;
- p+=curl*(touch*.37+bass*.14)*strength;
- p.xy+=position.xy*bass*.065*strength;
+ p+=curl*(touch*.37+bass*.4)*strength;
+ float pulse=sin(position.x*3.1+position.y*1.1-time*3.4);
+ p.z+=pulse*bass*.45*strength;
+ p.xy+=position.xy*bass*.17*strength;
  vec4 mv=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv;
- gl_PointSize=clamp(pixels*(1.+bass*.46)/max(1.,-mv.z),1.0,7.5);
- vTint=tint; vLight=.77+phase*.23+bass*.15;
+ gl_PointSize=clamp(pixels*(1.+bass*.62)/max(1.,-mv.z),1.0,7.5);
+ vTint=tint; vLight=.77+phase*.23+bass*.43;
 }`;
 const fragment=`
-varying vec3 vTint; varying float vLight; uniform float opacity;
+varying vec3 vTint; varying float vLight; uniform float opacity; uniform float bass;
 void main(){
  float r=length((gl_PointCoord-.5)*2.);
  float core=1.-smoothstep(.18,.95,r); if(core<.01)discard;
- gl_FragColor=vec4((vTint*.9+vec3(.055,.032,.068))*vLight,core*opacity*.94);
+ gl_FragColor=vec4((vTint*.9+vec3(.055,.032,.068)+vec3(.12,.04,.16)*bass)*vLight,core*opacity*.94);
  #include <colorspace_fragment>
 }`;
 export function ParticleTrace({item,at,alpha,color,bass,onOpen}:{item:Trace;at:[number,number,number];alpha:number;color:string;bass:MutableRefObject<number>;onOpen:()=>void}){
@@ -99,7 +101,7 @@ export function ParticleTrace({item,at,alpha,color,bass,onOpen}:{item:Trace;at:[
   const t=clock.elapsedTime;mat.uniforms.time.value=t;mat.uniforms.opacity.value=alpha;
   mat.uniforms.impulse.value=Math.max(0,1-(t-impulse.current.t)/1.6)**2*(reduced.matches ? .24 : 1);
   mat.uniforms.origin.value.set(impulse.current.x,impulse.current.y);
-  mat.uniforms.bass.value=reduced.matches?0:bass.current;
+  mat.uniforms.bass.value=reduced.matches?bass.current*.14:bass.current;
   mat.uniforms.strength.value=reduced.matches ? .25 : 1;
   mat.uniforms.pixels.value=(image?16:21)*gl.getPixelRatio();
  });
