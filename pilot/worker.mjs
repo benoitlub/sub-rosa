@@ -2,7 +2,7 @@ import {generateProcedural} from "./procedural-refuge.mjs";
 import {refugeRepository} from "../src/lib/refuge-persistence.ts";
 import {identity} from "./identity.mjs";
 import {mayView} from "./viewer.mjs";
-import {cataOncePolicy} from "./viewer-policy.mjs";
+import {cataOncePolicy,ownerOncePolicy} from "./viewer-policy.mjs";
 
 const json=(value,status=200)=>Response.json(value,{status,headers:{
   "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
@@ -26,7 +26,7 @@ async function smallBody(request) {
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,length)));
 }
 
-export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now, authorizeViewer=mayView, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy), creatorTransport=fetch) {
+export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now, authorizeViewer=mayView, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy), creatorTransport=fetch, authorizeOwner=(header,now)=>mayView(header,now,ownerOncePolicy)) {
   return {async fetch(req,env) {
     const {pathname,searchParams}=new URL(req.url);
     if (req.method==="GET"&&pathname==="/health") {
@@ -41,9 +41,10 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
     }
     let reason;
     const cataOnce=pathname==="/cata/first-trace";
+    const ownerOnce=pathname==="/owner/first-trace";
     const header=req.headers.get("Authorization");
-    if(cataOnce && req.method!=="POST")return json({error:"method-not-allowed"},405);
-    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : await authenticate(header,stage=>{reason=stage;});
+    if((cataOnce||ownerOnce) && req.method!=="POST")return json({error:"method-not-allowed"},405);
+    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : await authenticate(header,stage=>{reason=stage;});
     if (!actor) {
       const response=json({error:"unauthorized"},401);
       if (reason) response.headers.set("X-Sub-Rosa-Check",reason);
@@ -126,7 +127,7 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
       const rows=await env.DB.prepare("SELECT seq,actor,kind,payload,created FROM club_events WHERE seq>? ORDER BY seq LIMIT 100").bind(after).all();
       return json({actor,events:rows.results.map(event=>({...event,payload:JSON.parse(event.payload)}))});
     }
-    if(req.method!=="POST"||(pathname!=="/events"&&!cataOnce)) return json({error:"not-found"},404);
+    if(req.method!=="POST"||(pathname!=="/events"&&!cataOnce&&!ownerOnce)) return json({error:"not-found"},404);
     let parsed;
     try { parsed=await smallBody(req); } catch { return json({error:"invalid-body"},400); }
     const p=parsed?.payload;
@@ -137,8 +138,8 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
     if(Object.hasOwn(p,"author") && p.author!==actor) return json({error:"wrong-author"},403);
     const kind=p.kind??"text";
     let content;
-    if(kind==="text"&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=2400) content={kind,text:p.text.trim()};
-    else if(!cataOnce&&kind==="drawing"&&p.mime==="image/png"&&typeof p.data==="string"&&p.data.length<=330000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.data)) {
+    if(kind==="text"&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=2400) content={kind,text:ownerOnce?p.text:p.text.trim()};
+    else if(!cataOnce&&!ownerOnce&&!ownerOnce&&kind==="drawing"&&p.mime==="image/png"&&typeof p.data==="string"&&p.data.length<=330000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.data)) {
       try {
         const bytes=atob(p.data.slice(22));
         if(bytes.length<33||bytes.length>245000||bytes.slice(0,8)!=="\x89PNG\r\n\x1a\n"||bytes.slice(12,16)!=="IHDR") throw Error("png");
@@ -151,8 +152,17 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
       try {const u=new URL(p.url);if(u.protocol!=="https:"||u.username||u.password||u.port)throw Error("url");content={kind,url:u.href};}catch{return json({error:"invalid-link"},400);}
     } else return json({error:"invalid-creation"},400);
     const created=clock();
-    const item={id:crypto.randomUUID(),author:actor,title:p.title.trim(),at:p.at,created,...content};
+    const item={id:crypto.randomUUID(),author:actor,title:ownerOnce?p.title:p.title.trim(),at:p.at,created,...content};
     // Private membership only. No public feeds or generated initiatives.
+    if(ownerOnce) {
+      // One atomic insert per owner. A retry of the same text and position is successful without duplicating it.
+      const saved=await env.DB.prepare("INSERT INTO club_events(actor,kind,payload,created) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM club_events WHERE actor=?) RETURNING seq").bind(actor,"CREATE",JSON.stringify(item),created,actor).first();
+      if(saved)return json({actor,seq:saved.seq},201);
+      const previous=await env.DB.prepare("SELECT seq,payload FROM club_events WHERE actor=? ORDER BY seq LIMIT 1").bind(actor).first();
+      const existing=previous&&JSON.parse(previous.payload);
+      if(existing?.title===item.title&&existing?.text===content.text&&JSON.stringify(existing.at)===JSON.stringify(item.at))return json({actor,seq:previous.seq},200);
+      return json({error:"first-trace-already-present"},409);
+    }
     if(cataOnce) {
       // The write grant can create only one signed contribution and never read. SQLite serializes the check and insert.
       const once=await env.DB.prepare("INSERT INTO club_events(actor,kind,payload,created) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM club_events WHERE actor='Cata R6') RETURNING seq").bind(actor,"CREATE",JSON.stringify(item),created).first();

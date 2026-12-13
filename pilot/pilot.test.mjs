@@ -47,6 +47,7 @@ test("both clients share the same private journal without forged authors",async(
     const digest=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(visitor))).toString("hex");
     const policy={digest,expires:new Date(now*1000+1000).toISOString()};
     const onceHeader="Bearer "+"C".repeat(43);
+    const ownerHeader="Bearer "+"B".repeat(43);
     const requests=[];
     const gltf=new TextEncoder().encode(JSON.stringify({asset:{version:"2.0"},buffers:[{byteLength:4}]}));
     const padded=(gltf.length+3)&~3;
@@ -64,7 +65,7 @@ test("both clients share the same private journal without forged authors",async(
       if(path==="/jobs/fixture/model.glb")return new Response(glb,{headers:{"content-type":"model/gltf-binary"}});
       throw Error("Unexpected route");
     };
-    const gateway=createGateway(check,()=>now*1000,(header,time)=>mayView(header,time,policy),header=>header===onceHeader,creator),ca=await token(c),ga=await token(g);
+    const gateway=createGateway(check,()=>now*1000,(header,time)=>mayView(header,time,policy),header=>header===onceHeader,creator,header=>header===ownerHeader),ca=await token(c),ga=await token(g);
     assert.equal(await mayView(visitorHeader,now*1000,policy),true);
     assert.equal(await mayView(visitorHeader,now*1000+1000,policy),false);
     assert.equal(await mayView("Bearer "+"Q".repeat(43),now*1000,policy),false);
@@ -146,6 +147,28 @@ test("both clients share the same private journal without forged authors",async(
     const link={title:"Trouvaille",kind:"image-link",url:"https://example.com/meme.png",at:[1,2,3,4]};
     assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:{...link,url:"javascript:alert(1)"}})).status,400);
     assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:link})).status,201);
+    const ownerRoute="/owner/first-trace";
+    const quote={kind:"CREATE",payload:{title:"Ma citation",text:"Une ligne.\nUne autre. ",at:[-2.75,4,0,0.5]}};
+    for (const header of [null,visitorHeader,onceHeader,ca,ga])
+      assert.equal((await request(ownerRoute,header,"POST",quote)).status,401);
+    assert.equal((await request(ownerRoute,ownerHeader)).status,405);
+    assert.equal((await request("/viewer/events",ownerHeader)).status,401);
+    assert.equal((await request("/events",ownerHeader,"POST",quote)).status,401);
+    assert.equal((await request(ownerRoute,ownerHeader,"POST",{kind:"CREATE",payload:{...quote.payload,author:"Cata R6"}})).status,403);
+    assert.equal((await request(ownerRoute,ownerHeader,"POST",{kind:"CREATE",payload:drawing})).status,400);
+    const first=await request(ownerRoute,ownerHeader,"POST",quote);
+    assert.equal(first.status,201);
+    const retry=await request(ownerRoute,ownerHeader,"POST",quote);
+    assert.equal(retry.status,200);
+    assert.deepEqual(await first.json(),await retry.json());
+    assert.equal((await request(ownerRoute,ownerHeader,"POST",{kind:"CREATE",payload:{...quote.payload,text:"Different"}})).status,409);
+    const journal=(await (await request("/viewer/events",visitorHeader)).json()).events;
+    const ownerRows=journal.filter(row=>row.actor==="Benoît");
+    assert.equal(ownerRows.length,1);
+    assert.equal(ownerRows[0].payload.text,quote.payload.text);
+    assert.deepEqual(ownerRows[0].payload.at,quote.payload.at);
+    assert.ok(journal.some(row=>row.actor==="Cata R6"));
+
   } finally {sql.close();}
 });
 
