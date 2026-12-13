@@ -4,6 +4,7 @@ import type {ThreeEvent} from "@react-three/fiber";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {MutableRefObject} from "react";
 import * as T from "three";
+import {advanceMorph,easeMorph,imageOpacity,isMorphTap} from "@/lib/image-morph";
 import type {Creation} from "@/lib/sherlock-space";
 
 type Trace=Extract<Creation,{kind:"text"|"drawing"|"media"|"image-link"}>;
@@ -53,13 +54,13 @@ function sample(source:HTMLCanvasElement|HTMLImageElement,kind:"ink"|"image"){
  return {mesh,width,height};
 }
 const vertex=`
-attribute vec3 tint; attribute float phase; varying vec3 vTint; varying float vLight;
+attribute vec3 tint; attribute float phase; varying vec3 vTint; varying float vLight; varying float vGlint;
 uniform float time; uniform float impulse; uniform float bass; uniform float pixels;
-uniform vec2 origin; uniform float strength;
+uniform vec2 origin; uniform float strength; uniform float scatter; uniform float imageMode;
 void main(){
  vec3 p=position; vec2 delta=p.xy-origin; float len=length(delta);
  vec2 dir=delta/max(len,.06); float local=exp(-len*.48);
- float touch=impulse*(.35+.65*local);
+ float touch=impulse*(.35+.65*local)*(1.-imageMode);
  float t=time*.52+phase*6.283;
  vec3 curl=vec3(sin(t+position.y*3.),cos(t+position.x*2.7),sin(t*1.17));
  p.xy+=dir*touch*(.23+phase*.42); p.z+=touch*(phase-.38)*.97;
@@ -67,19 +68,35 @@ void main(){
  float pulse=sin(position.x*3.1+position.y*1.1-time*3.4);
  p.z+=pulse*bass*.45*strength;
  p.xy+=position.xy*bass*.17*strength;
+ float a=fract(phase*53.931)*6.2831853;
+ float z=fract(phase*29.791)*2.-1.;
+ float r=.30+pow(fract(phase*89.1207),1.46)*1.78;
+ vec3 starDir=vec3(cos(a)*sqrt(1.-z*z),sin(a)*sqrt(1.-z*z),z);
+ p+=starDir*r*scatter + curl*scatter*.15*strength;
+ p.xy+=position.xy*scatter*.29;
+ // Slow, staggered twinkles; never flash the entire cloud at the same time.
+ float glint=(.5+.5*sin(time*(1.55+phase*2.4)+phase*38.))*strength;
+ float flare=pow(glint,4.)*scatter;
+ vGlint=flare;
+ vec3 hue=.58+.42*cos(a+vec3(0.,2.094,4.188));
+ vTint=mix(tint,max(tint*.78,hue*.68),scatter*.75);
  vec4 mv=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv;
- gl_PointSize=clamp(pixels*(1.+bass*.62)/max(1.,-mv.z),1.0,7.5);
- vTint=tint; vLight=.77+phase*.23+bass*.43;
+ gl_PointSize=clamp(pixels*(1.+bass*.62+flare*.55)/max(1.,-mv.z),1.0,8.5);
+ vLight=.77+phase*.23+bass*.43+flare*.75;
 }`;
 const fragment=`
-varying vec3 vTint; varying float vLight; uniform float opacity; uniform float bass;
+varying vec3 vTint; varying float vLight; varying float vGlint; uniform float opacity; uniform float bass;
 void main(){
  float r=length((gl_PointCoord-.5)*2.);
- float core=1.-smoothstep(.18,.95,r); if(core<.01)discard;
+ vec2 uv=abs((gl_PointCoord-.5)*2.);
+ float core=1.-smoothstep(.14,.97,r);
+ float arms=exp(-uv.x*23.-uv.y*3.4)+exp(-uv.y*23.-uv.x*3.4);
+ core=max(core,arms*vGlint*.86);
+ if(core<.01)discard;
  gl_FragColor=vec4((vTint*.9+vec3(.055,.032,.068)+vec3(.12,.04,.16)*bass)*vLight,core*opacity*.94);
  #include <colorspace_fragment>
 }`;
-export function ParticleTrace({item,at,alpha,color,bass,onOpen}:{item:Trace;at:[number,number,number];alpha:number;color:string;bass:MutableRefObject<number>;onOpen:()=>void}){
+export function ParticleTrace({item,at,alpha,color,bass,onOpen,scattered,onScatter}:{item:Trace;at:[number,number,number];alpha:number;color:string;bass:MutableRefObject<number>;onOpen:()=>void;scattered:boolean;onScatter:()=>void}){
  const uri=localImage(item), body=item.kind==="text"?item.text:item.title;
  const [loaded,setLoaded]=useState<{src:string;img:HTMLImageElement}|null>(null);
  useEffect(()=>{
@@ -92,17 +109,29 @@ export function ParticleTrace({item,at,alpha,color,bass,onOpen}:{item:Trace;at:[
   const source=image??ink(body,item.kind==="text"?"#fff0dd":color);
   return source?sample(source,image?"image":"ink"):null;
  },[image,body,color,item.kind]);
+ const phase=useRef(0), target=useRef(scattered), hit=useRef<T.Mesh>(null);
+ useEffect(()=>{target.current=scattered;},[scattered]);
+ const surface=useMemo(()=>{if(!image)return null;const t=new T.Texture(image);t.colorSpace=T.SRGBColorSpace;t.minFilter=T.LinearFilter;t.needsUpdate=true;return t;},[image]);
+ const face=useRef<T.MeshBasicMaterial>(null);
+ useEffect(()=>()=>surface?.dispose(),[surface]);
  const impulse=useRef({t:-100,x:0,y:0}), mat=useMemo(()=>new T.ShaderMaterial({
-  uniforms:{time:{value:0},impulse:{value:0},bass:{value:0},opacity:{value:1},pixels:{value:21},origin:{value:new T.Vector2()},strength:{value:1}},
+  uniforms:{scatter:{value:0},imageMode:{value:0},time:{value:0},impulse:{value:0},bass:{value:0},opacity:{value:1},pixels:{value:21},origin:{value:new T.Vector2()},strength:{value:1}},
   vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,blending:T.NormalBlending,
  }),[]);
  const reduced=useMemo(()=>window.matchMedia("(prefers-reduced-motion: reduce)"),[]);
- useFrame(({clock,gl})=>{
-  const t=clock.elapsedTime;mat.uniforms.time.value=t;mat.uniforms.opacity.value=alpha;
+ useFrame(({clock,gl},dt)=>{
+  const t=clock.elapsedTime;mat.uniforms.time.value=t;
+  phase.current=image?(reduced.matches?(target.current?1:0):advanceMorph(phase.current,target.current,dt)):0;
+  const amount=easeMorph(phase.current);
+  mat.uniforms.imageMode.value=image?1:0;
+  mat.uniforms.scatter.value=amount;
+  mat.uniforms.opacity.value=alpha*(image?Math.min(1,phase.current*3.5):1);
+  if(face.current){face.current.opacity=alpha*imageOpacity(phase.current);face.current.color.setScalar(1+bass.current*.13);}
+  if(hit.current&&image&&cloud)hit.current.scale.set(1+amount*1.25,1+amount*1.25,1);
   mat.uniforms.impulse.value=Math.max(0,1-(t-impulse.current.t)/1.6)**2*(reduced.matches ? .24 : 1);
   mat.uniforms.origin.value.set(impulse.current.x,impulse.current.y);
   mat.uniforms.bass.value=reduced.matches?bass.current*.14:bass.current;
-  mat.uniforms.strength.value=reduced.matches ? .25 : 1;
+  mat.uniforms.strength.value=reduced.matches ? 0 : 1;
   mat.uniforms.pixels.value=(image?16:21)*gl.getPixelRatio();
  });
  useEffect(()=>()=>cloud?.mesh.dispose(),[cloud]);useEffect(()=>()=>mat.dispose(),[mat]);
@@ -113,9 +142,14 @@ export function ParticleTrace({item,at,alpha,color,bass,onOpen}:{item:Trace;at:[
   impulse.current={t:mat.uniforms.time.value,x:hit.x,y:hit.y};
  };
  return <Billboard position={at}>
-  <points geometry={cloud.mesh} material={mat} raycast={()=>null}/>
-  <mesh onPointerDown={nudge} onPointerMove={e=>{if(e.buttons===1&&mat.uniforms.time.value-impulse.current.t>.14)nudge(e);}}
-   onDoubleClick={e=>{e.stopPropagation();onOpen();}}>
+  {surface&&<mesh raycast={()=>null}>
+   <planeGeometry args={[cloud.width,cloud.height]}/>
+   <meshBasicMaterial ref={face} map={surface} transparent depthWrite={false} opacity={scattered?0:alpha} toneMapped={false}/>
+  </mesh>}
+  <points geometry={cloud.mesh} material={mat} raycast={()=>null} frustumCulled={false}/>
+  <mesh ref={hit} onPointerDown={e=>{if(!image)nudge(e);}} onPointerMove={e=>{if(!image&&e.buttons===1&&mat.uniforms.time.value-impulse.current.t>.14)nudge(e);}}
+   onClick={e=>{if(image&&isMorphTap(e.delta,e.button)){e.stopPropagation();onScatter();}}}
+   onDoubleClick={e=>{if(!image){e.stopPropagation();onOpen();}}}>
    <planeGeometry args={[cloud.width+.2,Math.max(.55,cloud.height+.2)]}/><meshBasicMaterial colorWrite={false} depthWrite={false}/>
   </mesh>
  </Billboard>;
