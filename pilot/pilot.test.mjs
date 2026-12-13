@@ -47,7 +47,7 @@ test("both clients share the same private journal without forged authors",async(
     const digest=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(visitor))).toString("hex");
     const policy={digest,expires:new Date(now*1000+1000).toISOString()};
     const onceHeader="Bearer "+"C".repeat(43);
-    const ownerHeader="Bearer "+"B".repeat(43);
+    const ownerHeader="Bearer "+"B".repeat(43),creativeHeader="Bearer "+"D".repeat(43);
     const requests=[];
     const gltf=new TextEncoder().encode(JSON.stringify({asset:{version:"2.0"},buffers:[{byteLength:4}]}));
     const padded=(gltf.length+3)&~3;
@@ -65,7 +65,7 @@ test("both clients share the same private journal without forged authors",async(
       if(path==="/jobs/fixture/model.glb")return new Response(glb,{headers:{"content-type":"model/gltf-binary"}});
       throw Error("Unexpected route");
     };
-    const gateway=createGateway(check,()=>now*1000,(header,time)=>mayView(header,time,policy),header=>header===onceHeader,creator,header=>header===ownerHeader),ca=await token(c),ga=await token(g);
+    const gateway=createGateway(check,()=>now*1000,(header,time)=>mayView(header,time,policy),header=>header===onceHeader,creator,header=>header===ownerHeader,header=>header===creativeHeader),ca=await token(c),ga=await token(g);
     assert.equal(await mayView(visitorHeader,now*1000,policy),true);
     assert.equal(await mayView(visitorHeader,now*1000+1000,policy),false);
     assert.equal(await mayView("Bearer "+"Q".repeat(43),now*1000,policy),false);
@@ -148,10 +148,10 @@ test("both clients share the same private journal without forged authors",async(
     assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:{...link,url:"javascript:alert(1)"}})).status,400);
     assert.equal((await request("/events",ga,"POST",{kind:"CREATE",payload:link})).status,201);
     const ownerRoute="/owner/first-trace";
-    for(const header of [null,visitorHeader,ca,ga])
+    for(const header of [null,visitorHeader,ca,ga,ownerHeader])
       assert.equal((await request("/owner/access",header)).status,401);
-    assert.equal((await request("/owner/access",ownerHeader)).status,204);
-    assert.equal((await request("/owner/access",ownerHeader,"POST")).status,405);
+    assert.equal((await request("/owner/access",creativeHeader)).status,204);
+    assert.equal((await request("/owner/access",creativeHeader,"POST")).status,405);
     const quote={kind:"CREATE",payload:{title:"Ma citation",text:"Une ligne.\nUne autre. ",at:[-2.75,4,0,0.5]}};
     for (const header of [null,visitorHeader,onceHeader,ca,ga])
       assert.equal((await request(ownerRoute,header,"POST",quote)).status,401);
@@ -172,6 +172,23 @@ test("both clients share the same private journal without forged authors",async(
     assert.equal(ownerRows[0].payload.text,quote.payload.text);
     assert.deepEqual(ownerRows[0].payload.at,quote.payload.at);
     assert.ok(journal.some(row=>row.actor==="Cata R6"));
+    const creativeRoute="/owner/creations";
+    const upload={kind:"CREATE",payload:{...drawing,clientId:crypto.randomUUID()}};
+    for (const header of [null,visitorHeader,onceHeader,ownerHeader,ca,ga])
+      assert.equal((await request(creativeRoute,header,"POST",upload)).status,401);
+    assert.equal((await request("/viewer/events",creativeHeader)).status,401);
+    assert.equal((await request("/events",creativeHeader,"POST",quote)).status,401);
+    assert.equal((await request(creativeRoute,creativeHeader,"POST",{...upload,payload:{...upload.payload,data:"data:image/png;base64,AAAA"}})).status,400);
+    const photo=await request(creativeRoute,creativeHeader,"POST",upload);assert.equal(photo.status,201);
+    const photoRetry=await request(creativeRoute,creativeHeader,"POST",upload);assert.equal(photoRetry.status,200);
+    assert.deepEqual(await photo.json(),await photoRetry.json());
+    const second=await request(creativeRoute,creativeHeader,"POST",{...quote,payload:{...quote.payload,clientId:crypto.randomUUID(),title:"Autre trace",text:"Mon deuxième texte"}});
+    assert.equal(second.status,201);
+    const all=(await (await request("/viewer/events",visitorHeader)).json()).events;
+    assert.equal(all.filter(row=>row.actor==="Benoît").length,3);
+    assert.equal(all.at(-2).payload.data,drawing.data);
+    assert.ok(all.some(row=>row.actor==="Cata R6"));
+
 
   } finally {sql.close();}
 });

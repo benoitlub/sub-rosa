@@ -2,7 +2,7 @@ import {generateProcedural} from "./procedural-refuge.mjs";
 import {refugeRepository} from "../src/lib/refuge-persistence.ts";
 import {identity} from "./identity.mjs";
 import {mayView} from "./viewer.mjs";
-import {cataOncePolicy,ownerOncePolicy} from "./viewer-policy.mjs";
+import {cataOncePolicy,ownerOncePolicy,ownerCreativePolicy} from "./viewer-policy.mjs";
 
 const json=(value,status=200)=>Response.json(value,{status,headers:{
   "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
@@ -26,7 +26,7 @@ async function smallBody(request) {
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,length)));
 }
 
-export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now, authorizeViewer=mayView, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy), creatorTransport=fetch, authorizeOwner=(header,now)=>mayView(header,now,ownerOncePolicy)) {
+export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now, authorizeViewer=mayView, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy), creatorTransport=fetch, authorizeOwner=(header,now)=>mayView(header,now,ownerOncePolicy), authorizeCreative=(header,now)=>mayView(header,now,ownerCreativePolicy)) {
   return {async fetch(req,env) {
     const {pathname,searchParams}=new URL(req.url);
     if (req.method==="GET"&&pathname==="/health") {
@@ -42,14 +42,15 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
     let reason;
     const cataOnce=pathname==="/cata/first-trace";
     const ownerOnce=pathname==="/owner/first-trace";
+    const ownerCreative=pathname==="/owner/creations";
     const header=req.headers.get("Authorization");
     if(pathname==="/owner/access") {
       if(req.method!=="GET")return json({error:"method-not-allowed"},405);
-      if(!await authorizeOwner(header,clock()))return json({error:"unauthorized"},401);
+      if(!await authorizeCreative(header,clock()))return json({error:"unauthorized"},401);
       return new Response(null,{status:204,headers:{"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
     }
-    if((cataOnce||ownerOnce) && req.method!=="POST")return json({error:"method-not-allowed"},405);
-    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : await authenticate(header,stage=>{reason=stage;});
+    if((cataOnce||ownerOnce||ownerCreative) && req.method!=="POST")return json({error:"method-not-allowed"},405);
+    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : ownerCreative ? (await authorizeCreative(header,clock())?"Benoît":null) : await authenticate(header,stage=>{reason=stage;});
     if (!actor) {
       const response=json({error:"unauthorized"},401);
       if (reason) response.headers.set("X-Sub-Rosa-Check",reason);
@@ -132,7 +133,7 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
       const rows=await env.DB.prepare("SELECT seq,actor,kind,payload,created FROM club_events WHERE seq>? ORDER BY seq LIMIT 100").bind(after).all();
       return json({actor,events:rows.results.map(event=>({...event,payload:JSON.parse(event.payload)}))});
     }
-    if(req.method!=="POST"||(pathname!=="/events"&&!cataOnce&&!ownerOnce)) return json({error:"not-found"},404);
+    if(req.method!=="POST"||(pathname!=="/events"&&!cataOnce&&!ownerOnce&&!ownerCreative)) return json({error:"not-found"},404);
     let parsed;
     try { parsed=await smallBody(req); } catch { return json({error:"invalid-body"},400); }
     const p=parsed?.payload;
@@ -141,10 +142,11 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
        !p.at.every(n=>typeof n==="number"&&Number.isFinite(n)&&Math.abs(n)<=100000))
       return json({error:"invalid-creation"},400);
     if(Object.hasOwn(p,"author") && p.author!==actor) return json({error:"wrong-author"},403);
+    if(ownerCreative&&(typeof p.clientId!=="string"||!/^[-a-f0-9]{36}$/.test(p.clientId)))return json({error:"invalid-creation"},400);
     const kind=p.kind??"text";
     let content;
-    if(kind==="text"&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=2400) content={kind,text:ownerOnce?p.text:p.text.trim()};
-    else if(!cataOnce&&!ownerOnce&&!ownerOnce&&kind==="drawing"&&p.mime==="image/png"&&typeof p.data==="string"&&p.data.length<=330000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.data)) {
+    if(kind==="text"&&typeof p.text==="string"&&p.text.trim()&&p.text.length<=2400) content={kind,text:ownerOnce||ownerCreative?p.text:p.text.trim()};
+    else if(!cataOnce&&!ownerOnce&&kind==="drawing"&&p.mime==="image/png"&&typeof p.data==="string"&&p.data.length<=330000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.data)) {
       try {
         const bytes=atob(p.data.slice(22));
         if(bytes.length<33||bytes.length>245000||bytes.slice(0,8)!=="\x89PNG\r\n\x1a\n"||bytes.slice(12,16)!=="IHDR") throw Error("png");
@@ -153,12 +155,23 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
         if(!w||!h||w>1024||h>1024)throw Error("dimensions");
         content={kind,mime:p.mime,data:p.data};
       } catch {return json({error:"invalid-drawing"},400);}
-    } else if(!cataOnce&&kind==="image-link"&&typeof p.url==="string"&&p.url.length<=2048) {
+    } else if(!cataOnce&&!ownerOnce&&kind==="image-link"&&typeof p.url==="string"&&p.url.length<=2048) {
       try {const u=new URL(p.url);if(u.protocol!=="https:"||u.username||u.password||u.port)throw Error("url");content={kind,url:u.href};}catch{return json({error:"invalid-link"},400);}
     } else return json({error:"invalid-creation"},400);
     const created=clock();
-    const item={id:crypto.randomUUID(),author:actor,title:ownerOnce?p.title:p.title.trim(),at:p.at,created,...content};
+    const item={id:ownerCreative?"benoit-"+p.clientId:crypto.randomUUID(),author:actor,title:ownerOnce||ownerCreative?p.title:p.title.trim(),at:p.at,created,...content};
     // Private membership only. No public feeds or generated initiatives.
+    if(ownerCreative) {
+      // Atomic deduplication and a bounded private upload rate. Never replace a trace.
+      const saved=await env.DB.prepare("INSERT INTO club_events(actor,kind,payload,created) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM club_events WHERE actor=? AND json_extract(payload,'$.id')=?) AND (SELECT COUNT(*) FROM club_events WHERE actor=? AND created>?)<24 RETURNING seq")
+        .bind(actor,"CREATE",JSON.stringify(item),created,actor,item.id,actor,created-86400000).first();
+      if(saved)return json({actor,seq:saved.seq,id:item.id},201);
+      const old=await env.DB.prepare("SELECT seq,payload FROM club_events WHERE actor=? AND json_extract(payload,'$.id')=?").bind(actor,item.id).first();
+      if(!old)return json({error:"daily-deposit-limit"},429);
+      const existing=JSON.parse(old.payload);
+      const same=JSON.stringify({...existing,created:0})===JSON.stringify({...item,created:0});
+      return same?json({actor,seq:old.seq,id:item.id},200):json({error:"creation-conflict"},409);
+    }
     if(ownerOnce) {
       // One atomic insert per owner. A retry of the same text and position is successful without duplicating it.
       const saved=await env.DB.prepare("INSERT INTO club_events(actor,kind,payload,created) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM club_events WHERE actor=?) RETURNING seq").bind(actor,"CREATE",JSON.stringify(item),created,actor).first();
