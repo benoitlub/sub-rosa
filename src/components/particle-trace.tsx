@@ -9,6 +9,7 @@ import type {Creation} from "@/lib/sherlock-space";
 
 import {photismFrame,silentBands} from "@/lib/photism-engine";
 import type {Bands} from "@/lib/photism-engine";
+import {traceSignature} from "@/lib/trace-signature";
 type Trace=Extract<Creation,{kind:"text"|"drawing"|"media"|"image-link"}>;
 const localImage=(item:Trace)=> (item.kind==="drawing"||item.kind==="media")&&item.mime.startsWith("image/") ? item.data : null;
 const rgb=(n:number)=>{const a=n/255;return a<=.04045?a/12.92:((a+.055)/1.055)**2.4;};
@@ -57,13 +58,13 @@ function sample(source:HTMLCanvasElement|HTMLImageElement,kind:"ink"|"image"){
 }
 const vertex=`
 attribute vec3 tint; attribute float phase; varying vec3 vTint; varying float vLight; varying float vGlint;
-uniform float time; uniform float impulse; uniform float bass; uniform float pixels; uniform float resonance; uniform float curlBand; uniform float spark;
+uniform float time; uniform float impulse; uniform float bass; uniform float pixels; uniform float signaturePhase; uniform float signatureCurl; uniform float signatureHue; uniform float resonance; uniform float curlBand; uniform float spark;
 uniform vec2 origin; uniform float strength; uniform float scatter; uniform float imageMode;
 void main(){
  vec3 p=position; vec2 delta=p.xy-origin; float len=length(delta);
  vec2 dir=delta/max(len,.06); float local=exp(-len*.48);
  float touch=impulse*(.35+.65*local)*(1.-imageMode);
- float t=time*.52+phase*6.283;
+ float t=time*.52+phase*6.283+signaturePhase;
  vec3 curl=vec3(sin(t+position.y*3.),cos(t+position.x*2.7),sin(t*1.17));
  p.xy+=dir*touch*(.23+phase*.42); p.z+=touch*(phase-.38)*.97;
  p+=curl*(touch*.37+bass*.4)*strength;
@@ -76,13 +77,13 @@ void main(){
  vec3 starDir=vec3(cos(a)*sqrt(1.-z*z),sin(a)*sqrt(1.-z*z),z);
  p+=starDir*r*scatter + curl*scatter*.15*strength;
  float wave=sin(time*1.1+length(position.xy)*3.2+phase*2.);
- p+=curl*curlBand*.44*strength + starDir*wave*resonance*.28*strength;
+ p+=curl*curlBand*.44*strength*signatureCurl + starDir*wave*resonance*.28*strength;
  p.xy+=position.xy*scatter*.29;
  // Slow, staggered twinkles; never flash the entire cloud at the same time.
  float glint=(.5+.5*sin(time*(1.55+phase*2.4)+phase*38.))*strength;
  float flare=pow(glint,4.)*scatter*(1.+spark*.7);
  vGlint=flare;
- vec3 hue=.58+.42*cos(a+vec3(0.,2.094,4.188));
+ vec3 hue=.58+.42*cos(a+signatureHue*6.283+vec3(0.,2.094,4.188));
  vTint=mix(tint,max(tint*.78,hue*.68),clamp(scatter*.75+resonance*.28,0.,1.));
  vec4 mv=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv;
  gl_PointSize=clamp(pixels*(1.+bass*.62+flare*.55)/max(1.,-mv.z),1.0,8.5);
@@ -113,6 +114,7 @@ export function ParticleTrace({item,at,alpha,color,bass,bands,resonance,onOpen,s
   const source=image??ink(body,item.kind==="text"?"#fff0dd":color);
   return source?sample(source,image?"image":"ink"):null;
  },[image,body,color,item.kind]);
+ const signature=traceSignature(item.author);
  const signal=useRef(silentBands());
  const phase=useRef(0), target=useRef(scattered), hit=useRef<T.Mesh>(null);
  useEffect(()=>{target.current=scattered;},[scattered]);
@@ -120,12 +122,13 @@ export function ParticleTrace({item,at,alpha,color,bass,bands,resonance,onOpen,s
  const face=useRef<T.MeshBasicMaterial>(null);
  useEffect(()=>()=>surface?.dispose(),[surface]);
  const impulse=useRef({t:-100,x:0,y:0}), mat=useMemo(()=>new T.ShaderMaterial({
-  uniforms:{resonance:{value:0},curlBand:{value:0},spark:{value:0},scatter:{value:0},imageMode:{value:0},time:{value:0},impulse:{value:0},bass:{value:0},opacity:{value:1},pixels:{value:21},origin:{value:new T.Vector2()},strength:{value:1}},
+  uniforms:{signaturePhase:{value:0},signatureCurl:{value:1},signatureHue:{value:0},resonance:{value:0},curlBand:{value:0},spark:{value:0},scatter:{value:0},imageMode:{value:0},time:{value:0},impulse:{value:0},bass:{value:0},opacity:{value:1},pixels:{value:21},origin:{value:new T.Vector2()},strength:{value:1}},
   vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,blending:T.NormalBlending,
  }),[]);
  const reduced=useMemo(()=>window.matchMedia("(prefers-reduced-motion: reduce)"),[]);
  useFrame(({clock,gl},dt)=>{
   const t=clock.elapsedTime;mat.uniforms.time.value=t;
+  mat.uniforms.signaturePhase.value=signature.phase;mat.uniforms.signatureCurl.value=signature.curl;mat.uniforms.signatureHue.value=signature.hue;
   const frame=photismFrame(bands.current,resonance&&!reduced.matches?1:0,signal.current,dt);signal.current=frame;
   mat.uniforms.resonance.value=frame.warp;mat.uniforms.curlBand.value=frame.curl;mat.uniforms.spark.value=frame.spark;
   phase.current=image?(reduced.matches?(target.current?1:0):advanceMorph(phase.current,target.current,dt)):0;
