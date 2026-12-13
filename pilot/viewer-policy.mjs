@@ -5,3 +5,6 @@ export const cataOncePolicy = Object.freeze({digest:"3c28df67a2fe5b1845c8da72ac5
 
 // Independent, short-lived grant for one human trace. Never a viewer or EA credential.
 export const ownerOncePolicy = Object.freeze({digest:"3012651a643ff6720cae889ac1331b01da0070486828c1fd48d95694c34976fd",expires:"2026-12-20T14:00:00Z"});
+
+// Separate, revocable grant for repeated creative deposits by the owner.
+export const ownerCreativePolicy = Object.freeze({digest:"940bb97870774280fb235ff4b46c044f53de11a6e70f76d6a1c772eda0be58ce",expires:"2027-01-06T16:30:00Z"});

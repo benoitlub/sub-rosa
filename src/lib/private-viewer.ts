@@ -86,10 +86,16 @@ export async function verifyOwnerCode(key:string) {
   return result.status===204;
 }
 
-export async function publishOwnerQuote(key:string,item:{title:string;text:string;at:number[]}){
-  const response=await fetch("./owner/first-trace",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
-    body:JSON.stringify({kind:"CREATE",payload:{...item,kind:"text"}}),cache:"no-store",redirect:"error",credentials:"omit",referrerPolicy:"no-referrer"});
+type OwnerContent={kind:"text";text:string}|{kind:"drawing";mime:"image/png";data:string}|{kind:"image-link";url:string};
+export type OwnerCreation=OwnerContent&{title:string;at:number[];clientId:string};
+export async function publishOwnerCreation(key:string,item:OwnerCreation){
+  const response=await fetch("./owner/creations",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
+    body:JSON.stringify({kind:"CREATE",payload:item}),cache:"no-store",redirect:"error",credentials:"omit",referrerPolicy:"no-referrer"});
   if(response.status===401)throw Error("Ce lien de dépôt n’est plus valide.");
-  if(response.status===409)throw Error("Une citation de Benoît est déjà dans ce volume. Elle n’a pas été modifiée.");
-  if(!response.ok)throw Error("Le dépôt a échoué. Ton texte est toujours dans le formulaire.");
+  if(response.status===429)throw Error("La limite quotidienne de dépôts est atteinte.");
+  if(response.status===400)throw Error("Ce texte, cette image ou ce lien ne peut pas être déposé.");
+  if(!response.ok)throw Error("Le dépôt a échoué. Ta création est toujours dans le formulaire.");
+  const receipt=await response.json();
+  if(receipt.actor!=="Benoît"||typeof receipt.id!=="string")throw Error("Dépôt non confirmé. Tu peux réessayer sans créer de doublon.");
+  return receipt.id as string;
 }

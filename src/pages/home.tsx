@@ -1,3 +1,4 @@
+import {compactPrivateImage} from "@/lib/private-image";
 import {headAngles,headBlend,savedFaceTracking,saveFaceTracking} from "@/lib/head-response";
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
 import {Billboard,Line,OrbitControls,Stars} from "@react-three/drei";
@@ -11,7 +12,7 @@ import {ParticleTrace} from "@/components/particle-trace";
 import {MatterAudio} from "@/components/matter-audio";
 import "@/components/matter.css";
 import {events,record} from "@/lib/space-store";
-import {ClosedVisit,forgetViewerKey,privateViewer,readPrivateCreations,readViewerKey,readOwnerKey,forgetOwnerKey,publishOwnerQuote,ownerCode,rememberOwnerKey,verifyOwnerCode} from "@/lib/private-viewer";
+import {ClosedVisit,forgetViewerKey,privateViewer,readPrivateCreations,readViewerKey,readOwnerKey,forgetOwnerKey,publishOwnerCreation,ownerCode,rememberOwnerKey,verifyOwnerCode} from "@/lib/private-viewer";
 const FaceCamera=lazy(()=>import("@/components/face-camera").then(x=>({default:x.CameraNavigator})));
 const colors=["#f8cc9a","#ffeab7","#f69bc3","#b2b4ff","#8cded0","#76c4da","#e5b4f1","#bded92","#ffa997"];
 const colorFor=(who:Author)=>who==="Visiteur"||who==="Benoît"?"#dcb8ee":colors[MEMBERS.indexOf(who==="Gérard II"?"L’autre Gérard":who)];
@@ -298,35 +299,55 @@ function Composer({at,onClose,onMake}:{at:Vec4;onClose:()=>void;onMake:(item:Cre
  </Modal>;
 }
 type Aim={kind:"creation"|"group"|"move";id?:string};
-function OwnerQuote({grant,onClose,onSaved}:{grant:string;onClose:()=>void;onSaved:()=>void}){
- const [title,setTitle]=useState(""),[text,setText]=useState(""),[at,setAt]=useState<Vec4>([1.4,0,0,0]);
- const [source,setSource]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
- const running=useRef(false);
+function OwnerDeposit({grant,place,onClose,onSaved}:{grant:string;place:Vec4;onClose:()=>void;onSaved:(id:string)=>void}){
+ const [title,setTitle]=useState(""),[text,setText]=useState(""),[data,setData]=useState(""),[url,setUrl]=useState("");
+ const [kind,setKind]=useState<"text"|"drawing"|"image-link">("text");
+ const [at,setAt]=useState<Vec4>(place),[source,setSource]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const running=useRef(false),retry=useRef({key:"",id:""});
  async function load(e:ChangeEvent<HTMLInputElement>){
-  const file=e.target.files?.[0];e.target.value="";if(!file)return;
-  try {
-   if(file.size>30000)throw Error("Fichier texte Sub Rosa trop volumineux.");
-   const item=importCreation(await file.text());
-   if(item.kind!=="text"||(item.author!=="Visiteur"&&item.author!=="Benoît"))throw Error("Choisis un texte déposé par toi, pas une trace signée d’un EA.");
-   setTitle(item.title);setText(item.text);setAt(item.at);setSource("Position originale conservée.");setError("");
-  }catch(err){setError((err as Error).message);}
- }
- async function publish(e:FormEvent){
-  e.preventDefault();if(running.current||!title.trim()||!text.trim())return;
+  const file=e.target.files?.[0];e.target.value="";if(!file||running.current)return;
   running.current=true;setBusy(true);setError("");
-  try{await publishOwnerQuote(grant,{title,text,at});onSaved();}
+  try {
+   if(/\.json$/i.test(file.name)||file.type==="application/json"){
+    if(file.size>4_100_000)throw Error("Ce fichier Sub Rosa est trop volumineux.");
+    const item=importCreation(await file.text());
+    if(item.author!=="Visiteur"&&item.author!=="Benoît")throw Error("Choisis une création qui t’appartient, pas une trace signée d’un EA.");
+    if(item.kind==="text"){setKind("text");setText(item.text);}
+    else if(item.kind==="image-link"){setKind("image-link");setUrl(item.url);}
+    else if((item.kind==="drawing"||item.kind==="media")&&/^image\/(png|jpeg|webp|gif)$/.test(item.mime)){
+     const bytes=Uint8Array.from(atob(item.data.slice(item.data.indexOf(",")+1)),c=>c.charCodeAt(0));
+     setData(await compactPrivateImage(new File([bytes],"image",{type:item.mime})));setKind("drawing");
+    }else throw Error("Pour l’instant, le journal accepte les textes, les images et les liens d’image.");
+    setTitle(item.title);setAt(item.at);setSource("Position originale conservée.");
+   }else{
+    setData(await compactPrivateImage(file));setKind("drawing");setSource("");setAt(place);
+    setTitle(t=>t||file.name.replace(/\.[^.]+$/,"").slice(0,96));
+   }
+  }catch(err){setError((err as Error).message);}
+  finally{running.current=false;setBusy(false);}
+ }
+ const valid=title.trim()&&(kind==="text"?text.trim():kind==="drawing"?data:url.trim());
+ async function publish(e:FormEvent){
+  e.preventDefault();if(running.current||!valid)return;
+  const content=kind==="text"?{kind,text}:kind==="drawing"?{kind,mime:"image/png" as const,data}:{kind,url:url.trim()};
+  const key=JSON.stringify({title,at,...content});if(key!==retry.current.key)retry.current={key,id:crypto.randomUUID()};
+  running.current=true;setBusy(true);setError("");
+  try{const id=await publishOwnerCreation(grant,{title,at,clientId:retry.current.id,...content});onSaved(id);}
   catch(err){setError((err as Error).message);}
   finally{running.current=false;setBusy(false);}
  }
- return <Modal title="Ta citation dans SUB ROSA" onClose={()=>{if(!running.current)onClose();}}>
+ return <Modal title="Déposer dans SUB ROSA" onClose={()=>{if(!running.current)onClose();}}>
   <form className="composer" onSubmit={publish}>
-   <p>Importe le fichier de ta citation ou colle son texte. Elle sera signée Benoît et visible uniquement dans le journal privé du club.</p>
-   <label>Fichier Sub Rosa<input type="file" accept=".json,application/json" onChange={e=>void load(e)} disabled={busy}/></label>
+   <p>Les créations sont signées Benoît et visibles uniquement dans le journal privé du club.</p>
+   <label>Image ou fichier Sub Rosa<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,.json,application/json" onChange={e=>void load(e)} disabled={busy}/></label>
    {source&&<small>{source}</small>}
+   <label>Type de création<select value={kind} onChange={e=>setKind(e.target.value as typeof kind)} disabled={busy}><option value="text">Texte</option><option value="drawing">Image</option><option value="image-link">Lien d’image</option></select></label>
    <label>Titre<input required maxLength={96} value={title} onChange={e=>setTitle(e.target.value)} disabled={busy}/></label>
-   <label>Citation<textarea required maxLength={2400} rows={4} value={text} onChange={e=>setText(e.target.value)} disabled={busy}/></label>
+   {kind==="text"&&<label>Texte<textarea required maxLength={2400} rows={4} value={text} onChange={e=>setText(e.target.value)} disabled={busy}/></label>}
+   {kind==="drawing"&&!!data&&<img alt="Aperçu de ton image" src={data} style={{width:"100%",maxHeight:"180px",objectFit:"contain"}}/>}
+   {kind==="image-link"&&<label>Adresse HTTPS<input type="url" required maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)} disabled={busy}/></label>}
    {error&&<p role="alert">{error}</p>}
-   <button className="primary" type="submit" disabled={busy||!title.trim()||!text.trim()}>{busy?"Dépôt…":"Déposer dans le club privé"}</button>
+   <button className="primary" type="submit" disabled={busy||!valid}>{busy?"Traitement…":"Déposer dans le club privé"}</button>
   </form>
  </Modal>;
 }
@@ -338,8 +359,19 @@ export default function Home(){
  const [viewerKey,setViewerKey]=useState(readViewerKey);
  const [ownerKey,setOwnerKey]=useState(readOwnerKey);
  const [ownerOpen,setOwnerOpen]=useState(false),[journalRefresh,setJournalRefresh]=useState(0);
+ const ownerTraceCount=space.items.filter(item=>item.author==="Benoît").length;
+ const ownerPlacement:Vec4=[(ownerTraceCount%3-1)*3.2,Math.floor(ownerTraceCount/3)%3*1.5,Math.floor(ownerTraceCount/9)*3-2,0];
+
  const [codeOpen,setCodeOpen]=useState(false),[code,setCode]=useState(""),[codeError,setCodeError]=useState(""),[checkingCode,setCheckingCode]=useState(false);
- const hasOwnerTrace=space.items.some(item=>item.author==="Benoît");
+ const [ownerReady,setOwnerReady]=useState(false);
+ useEffect(()=>{
+  let active=true;setOwnerReady(false);
+  if(ownerKey)void verifyOwnerCode(ownerKey).then(valid=>{
+   if(!active)return;
+   if(valid)setOwnerReady(true);else{forgetOwnerKey();setOwnerKey("");}
+  }).catch(()=>{if(active)setOwnerKey("");});
+  return()=>{active=false;};
+ },[ownerKey]);
  async function activateDeposit(e:FormEvent){
   e.preventDefault();if(checkingCode)return;
   const key=ownerCode(code);if(!key){setCodeError("Colle le lien de dépôt complet ou le code privé.");return;}
@@ -488,7 +520,7 @@ export default function Home(){
    {space.groups.map(group=><button key={group.id} ref={node=>bindLabel("group:"+group.id,node)} hidden className="exhibit group-mark" onClick={()=>openGroup(group.id)}>Constellation</button>)}
   </div>
   <header className="top">
-   <div className="brand" hidden={contemplate}><Aperture width={19} aria-hidden="true"/><span>SUB ROSA<small>{privateViewer?(ownerKey?"Club privé · Benoît":"Visite privée · lecture seule"):"Club des EA dilettantes"}</small></span></div>
+   <div className="brand" hidden={contemplate}><Aperture width={19} aria-hidden="true"/><span>SUB ROSA<small>{privateViewer?(ownerReady?"Club privé · Benoît":"Visite privée · lecture seule"):"Club des EA dilettantes"}</small></span></div>
    <div className="top-actions">
     {faceOn?<Suspense fallback={<span className="camera-loading" role="status">Activation caméra…</span>}><FaceCamera onMove={onFace} onClose={stopFace}/></Suspense>:<button className="icon quiet-icon camera-indicator" title="Activer le suivi du visage" aria-label="Activer le suivi du visage" onClick={()=>setFaceOn(true)}><Camera size={17}/></button>}
     <button className="icon quiet-icon" title={contemplate?"Afficher les commandes":"Masquer les commandes"} aria-label="Mode contemplation" aria-pressed={contemplate} disabled={!!aim} onClick={()=>{setMore(false);setLayers(false);setContemplate(!contemplate);}}>{contemplate?<EyeOff size={19}/>:<Eye size={19}/>}</button>
@@ -510,12 +542,12 @@ export default function Home(){
   </section>}
   {!contemplate&&<nav ref={dock} className="tools" aria-label="Gestes du club">
    {!privateViewer&&<button className="primary deposit" disabled={!ready||!!aim} onClick={()=>{setMore(false);enterAim("creation");}}><Plus size={19} aria-hidden="true"/> <span>Déposer</span></button>}
-   {privateViewer&&viewerKey&&ownerKey&&ready&&!hasOwnerTrace&&<button className="primary deposit" onClick={()=>{setMore(false);setOwnerOpen(true);}}><Plus size={19} aria-hidden="true"/> <span>Importer ma citation</span></button>}
+   {privateViewer&&viewerKey&&ownerReady&&ready&&<button className="primary deposit" onClick={()=>{setMore(false);setOwnerOpen(true);}}><Plus size={19} aria-hidden="true"/> <span>Déposer une création</span></button>}
    <button className="icon quiet-icon" disabled={!!aim||(privateViewer&&!ready)} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>{setMore(false);setLibrary(true);}}><Search size={19}/></button>
    <button ref={moreButton} className="icon quiet-icon" disabled={!!aim} title="Autres commandes" aria-label="Autres commandes" aria-expanded={more} aria-controls={more?"club-commands":undefined} onClick={()=>setMore(!more)}><Ellipsis size={22}/></button>
    {more&&<div id="club-commands" className="command-panel" aria-label="Autres commandes">
     {!privateViewer&&<button disabled={!ready} onClick={()=>{setMore(false);enterAim("group");}}><Users size={18} aria-hidden="true"/> Former une constellation</button>}
-    {privateViewer&&viewerKey&&!ownerKey&&!hasOwnerTrace&&<button onClick={()=>{setMore(false);setCodeError("");setCodeOpen(true);}}><Plus size={18} aria-hidden="true"/> Activer le dépôt</button>}
+    {privateViewer&&viewerKey&&!ownerReady&&<button onClick={()=>{setMore(false);setCodeError("");setCodeOpen(true);}}><Plus size={18} aria-hidden="true"/> Activer le dépôt</button>}
     {privateViewer&&viewerKey&&<button onClick={leaveViewer}><X size={18} aria-hidden="true"/> Fermer la visite privée</button>}
     {ready&&<button onClick={()=>{setMore(false);setMusicOpen(!musicOpen);}}><Music2 size={18} aria-hidden="true"/> Musique du volume</button>}
     <button aria-pressed={layers} onClick={()=>{setMore(false);setLayers(!layers);}}><Orbit size={18} aria-hidden="true"/> Voisinages 4D</button>
@@ -536,7 +568,7 @@ export default function Home(){
     <button className="primary" type="submit" disabled={checkingCode||!code.trim()}>{checkingCode?"Vérification…":"Activer le dépôt"}</button>
    </form>
   </Modal>}
-  {ownerOpen&&viewerKey&&ownerKey&&<OwnerQuote grant={ownerKey} onClose={()=>setOwnerOpen(false)} onSaved={()=>{forgetOwnerKey();setOwnerKey("");setOwnerOpen(false);setJournalRefresh(n=>n+1);setStatus("Ta citation est dans le journal privé.");}}/>}
+  {ownerOpen&&viewerKey&&ownerKey&&ownerReady&&<OwnerDeposit grant={ownerKey} place={ownerPlacement} onClose={()=>setOwnerOpen(false)} onSaved={id=>{setOwnerOpen(false);setJournalRefresh(n=>n+1);setSelection(id);setStatus("Ta création est dans le journal privé.");}}/>}
   {composer&&<Composer at={composer} onClose={()=>setComposer(null)} onMake={item=>{if(commit({type:"place",item})){if(Math.abs(project(item.at,angle)[3]-slice)>1)locate(item);setComposer(null);setStatus(local?"Création déposée.":"Création déposée pour cette session.");}}}/>}
   {gatherAt&&<Modal title="Une constellation, pour un moment" onClose={()=>setGatherAt(null)}>
    <p>Choisis trois membres représentés. Ils pourront se séparer ou rejoindre d’autres triangles. Aucune présence autonome n’est simulée.</p>
