@@ -7,6 +7,8 @@ import * as T from "three";
 import {advanceMorph,easeMorph,imageOpacity,isMorphTap} from "@/lib/image-morph";
 import type {Creation} from "@/lib/sherlock-space";
 
+import {photismFrame,silentBands} from "@/lib/photism-engine";
+import type {Bands} from "@/lib/photism-engine";
 type Trace=Extract<Creation,{kind:"text"|"drawing"|"media"|"image-link"}>;
 const localImage=(item:Trace)=> (item.kind==="drawing"||item.kind==="media")&&item.mime.startsWith("image/") ? item.data : null;
 const rgb=(n:number)=>{const a=n/255;return a<=.04045?a/12.92:((a+.055)/1.055)**2.4;};
@@ -55,7 +57,7 @@ function sample(source:HTMLCanvasElement|HTMLImageElement,kind:"ink"|"image"){
 }
 const vertex=`
 attribute vec3 tint; attribute float phase; varying vec3 vTint; varying float vLight; varying float vGlint;
-uniform float time; uniform float impulse; uniform float bass; uniform float pixels;
+uniform float time; uniform float impulse; uniform float bass; uniform float pixels; uniform float resonance; uniform float curlBand; uniform float spark;
 uniform vec2 origin; uniform float strength; uniform float scatter; uniform float imageMode;
 void main(){
  vec3 p=position; vec2 delta=p.xy-origin; float len=length(delta);
@@ -73,13 +75,15 @@ void main(){
  float r=.30+pow(fract(phase*89.1207),1.46)*1.78;
  vec3 starDir=vec3(cos(a)*sqrt(1.-z*z),sin(a)*sqrt(1.-z*z),z);
  p+=starDir*r*scatter + curl*scatter*.15*strength;
+ float wave=sin(time*1.1+length(position.xy)*3.2+phase*2.);
+ p+=curl*curlBand*.44*strength + starDir*wave*resonance*.28*strength;
  p.xy+=position.xy*scatter*.29;
  // Slow, staggered twinkles; never flash the entire cloud at the same time.
  float glint=(.5+.5*sin(time*(1.55+phase*2.4)+phase*38.))*strength;
- float flare=pow(glint,4.)*scatter;
+ float flare=pow(glint,4.)*scatter*(1.+spark*.7);
  vGlint=flare;
  vec3 hue=.58+.42*cos(a+vec3(0.,2.094,4.188));
- vTint=mix(tint,max(tint*.78,hue*.68),scatter*.75);
+ vTint=mix(tint,max(tint*.78,hue*.68),clamp(scatter*.75+resonance*.28,0.,1.));
  vec4 mv=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv;
  gl_PointSize=clamp(pixels*(1.+bass*.62+flare*.55)/max(1.,-mv.z),1.0,8.5);
  vLight=.77+phase*.23+bass*.43+flare*.75;
@@ -96,7 +100,7 @@ void main(){
  gl_FragColor=vec4((vTint*.9+vec3(.055,.032,.068)+vec3(.12,.04,.16)*bass)*vLight,core*opacity*.94);
  #include <colorspace_fragment>
 }`;
-export function ParticleTrace({item,at,alpha,color,bass,onOpen,scattered,onScatter}:{item:Trace;at:[number,number,number];alpha:number;color:string;bass:MutableRefObject<number>;onOpen:()=>void;scattered:boolean;onScatter:()=>void}){
+export function ParticleTrace({item,at,alpha,color,bass,bands,resonance,onOpen,scattered,onScatter}:{item:Trace;at:[number,number,number];alpha:number;color:string;bass:MutableRefObject<number>;bands:MutableRefObject<Bands>;resonance:boolean;onOpen:()=>void;scattered:boolean;onScatter:()=>void}){
  const uri=localImage(item), body=item.kind==="text"?item.text:item.title;
  const [loaded,setLoaded]=useState<{src:string;img:HTMLImageElement}|null>(null);
  useEffect(()=>{
@@ -109,18 +113,21 @@ export function ParticleTrace({item,at,alpha,color,bass,onOpen,scattered,onScatt
   const source=image??ink(body,item.kind==="text"?"#fff0dd":color);
   return source?sample(source,image?"image":"ink"):null;
  },[image,body,color,item.kind]);
+ const signal=useRef(silentBands());
  const phase=useRef(0), target=useRef(scattered), hit=useRef<T.Mesh>(null);
  useEffect(()=>{target.current=scattered;},[scattered]);
  const surface=useMemo(()=>{if(!image)return null;const t=new T.Texture(image);t.colorSpace=T.SRGBColorSpace;t.minFilter=T.LinearFilter;t.needsUpdate=true;return t;},[image]);
  const face=useRef<T.MeshBasicMaterial>(null);
  useEffect(()=>()=>surface?.dispose(),[surface]);
  const impulse=useRef({t:-100,x:0,y:0}), mat=useMemo(()=>new T.ShaderMaterial({
-  uniforms:{scatter:{value:0},imageMode:{value:0},time:{value:0},impulse:{value:0},bass:{value:0},opacity:{value:1},pixels:{value:21},origin:{value:new T.Vector2()},strength:{value:1}},
+  uniforms:{resonance:{value:0},curlBand:{value:0},spark:{value:0},scatter:{value:0},imageMode:{value:0},time:{value:0},impulse:{value:0},bass:{value:0},opacity:{value:1},pixels:{value:21},origin:{value:new T.Vector2()},strength:{value:1}},
   vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,blending:T.NormalBlending,
  }),[]);
  const reduced=useMemo(()=>window.matchMedia("(prefers-reduced-motion: reduce)"),[]);
  useFrame(({clock,gl},dt)=>{
   const t=clock.elapsedTime;mat.uniforms.time.value=t;
+  const frame=photismFrame(bands.current,resonance&&!reduced.matches?1:0,signal.current,dt);signal.current=frame;
+  mat.uniforms.resonance.value=frame.warp;mat.uniforms.curlBand.value=frame.curl;mat.uniforms.spark.value=frame.spark;
   phase.current=image?(reduced.matches?(target.current?1:0):advanceMorph(phase.current,target.current,dt)):0;
   const amount=easeMorph(phase.current);
   mat.uniforms.imageMode.value=image?1:0;
