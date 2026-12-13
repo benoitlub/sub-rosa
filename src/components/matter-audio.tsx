@@ -1,26 +1,28 @@
 import {useEffect,useRef,useState} from "react";
 import type {ChangeEvent, MutableRefObject} from "react";
 import {audioEnvelope,demoWav,matterSignal} from "@/lib/matter-signal";
+import {spectrumBands,silentBands} from "@/lib/photism-engine";
+import type {Bands} from "@/lib/photism-engine";
 type AudioGraph={context:AudioContext;source:MediaElementAudioSourceNode;analyser:AnalyserNode;bins:Uint8Array<ArrayBuffer>;wave:Uint8Array<ArrayBuffer>};
-export function MatterAudio({open,active,onClose,bass}:{open:boolean;active:boolean;onClose:()=>void;bass:MutableRefObject<number>}){
+export function MatterAudio({open,active,onClose,bass,bands}:{open:boolean;active:boolean;onClose:()=>void;bass:MutableRefObject<number>;bands:MutableRefObject<Bands>}){
  const player=useRef<HTMLAudioElement>(null), graph=useRef<AudioGraph|null>(null), fileUrl=useRef(""),meter=useRef<HTMLMeterElement>(null);
  const [name,setName]=useState(""),[notice,setNotice]=useState(""),[playing,setPlaying]=useState(false);
  const raf=useRef(0), operation=useRef(0);
- function quiet(){cancelAnimationFrame(raf.current);bass.current=0;if(meter.current)meter.current.value=0;}
+ function quiet(){cancelAnimationFrame(raf.current);bass.current=0;bands.current=silentBands();if(meter.current)meter.current.value=0;}
  useEffect(()=>{
   const media=player.current;
   return ()=>{
-   operation.current++;cancelAnimationFrame(raf.current);bass.current=0;media?.pause();
+   operation.current++;cancelAnimationFrame(raf.current);bass.current=0;bands.current=silentBands();media?.pause();
    if(graph.current){graph.current.source.disconnect();graph.current.analyser.disconnect();void graph.current.context.close().catch(()=>{});}
    graph.current=null;if(fileUrl.current)URL.revokeObjectURL(fileUrl.current);
   };
- },[bass]);
+ },[bass,bands]);
  useEffect(()=>{
   if(!active){
    operation.current++;player.current?.pause();quiet();setPlaying(false);
    if(fileUrl.current){URL.revokeObjectURL(fileUrl.current);fileUrl.current="";}setName("");
   }
- },[active,bass]);
+ },[active,bass,bands]);
  function useClip(clip:Blob,label:string){
   const media=player.current;if(!media)return;
   operation.current++;media.pause();quiet();if(fileUrl.current)URL.revokeObjectURL(fileUrl.current);
@@ -54,6 +56,7 @@ export function MatterAudio({open,active,onClose,bass}:{open:boolean;active:bool
    function sample(){
     if(!g||media?.paused||operation.current!==op||graph.current!==g){quiet();return;}
     g.analyser.getByteFrequencyData(g.bins);g.analyser.getByteTimeDomainData(g.wave);
+    bands.current=spectrumBands(g.bins,g.context.sampleRate,g.analyser.fftSize);
     bass.current=audioEnvelope(bass.current,matterSignal(g.wave,g.bins,g.context.sampleRate,g.analyser.fftSize));
     if(meter.current)meter.current.value=bass.current;
     raf.current=requestAnimationFrame(sample);
