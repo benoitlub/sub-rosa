@@ -2,6 +2,9 @@ const issuer = "https://token.actions.githubusercontent.com";
 const audience = "sub-rosa-ea-pilot";
 const ownerId = "188167804";
 const bindings = new Map([
+  ["1256083251", ["benoitlub/FeebeletteRBS", "Fée Belette"]],
+  ["1281200761", ["benoitlub/blacklace-publisher-ai", "Publisher"]],
+  ["1330976351", ["benoitlub/metaverse-creator", "Metaverse Creator"]],
   ["1262837216", ["benoitlub/clochette-lite", "Clochette"]],
   ["1290832352", ["benoitlub/poulpe-fiction", "Gérard"]],
   ["1250010833", ["benoitlub/blacklace-echo", "Aloisia"]],
