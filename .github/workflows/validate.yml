@@ -18,5 +18,5 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: node --test pilot/pilot.test.mjs pilot/mailbox.test.mjs pilot/atelier.test.mjs
+      - run: node --test pilot/pilot.test.mjs pilot/mailbox.test.mjs pilot/atelier.test.mjs pilot/social.test.mjs
       - run: npm run build
