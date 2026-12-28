@@ -11,6 +11,7 @@ test('private studies, exhibition, real PNG/WAV, historical counters and repeata
   for(const name of ['schema.sql','../migrations/0003_mailbox.sql','../migrations/0004_creative_memory.sql','../migrations/0005_social.sql','../migrations/0007_sculpture.sql','../migrations/0008_motion.sql'])sql.exec(file(name));
   const setup=file('../migrations/0009_creative_history.sql');
   sql.exec("INSERT INTO club_events(actor,kind,payload,created) VALUES('Benoît','CREATE','{}',1700000000000)");
+  assert.doesNotMatch(setup,/UNION ALL/i);
   sql.exec(setup);
   const db={prepare(q){const stmt=sql.prepare(q);const wrapped=args=>({first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)}),run:async()=>stmt.run(...args)});return {bind:(...args)=>wrapped(args),...wrapped([])};}};
   let t=Date.now();

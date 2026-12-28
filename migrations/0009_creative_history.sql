@@ -12,15 +12,24 @@ CREATE TABLE IF NOT EXISTS club_creative_origin (
  id INTEGER PRIMARY KEY CHECK(id=1), started INTEGER NOT NULL, baseline TEXT NOT NULL
 );
 -- One-time reconstruction only. Previously overwritten review decisions cannot be reconstructed.
-CREATE VIEW IF NOT EXISTS club_creative_sources AS
- SELECT created AS stamp,CASE WHEN version=1 THEN 'draft' ELSE 'revision' END AS activity,medium FROM club_draft_revisions
- UNION ALL SELECT created,'studio','sculpture' FROM club_sculptures WHERE data IS NOT NULL
- UNION ALL SELECT created,'studio','motion' FROM club_motions
- UNION ALL SELECT created,'studio',medium FROM club_studies
- UNION ALL SELECT created,'journal',COALESCE(json_extract(payload,'$.kind'),'text') FROM club_events
- UNION ALL SELECT created,'exchange',kind FROM club_social_messages;
+-- Keep every statement below D1's compound SELECT limit. No source overlaps another metric.
 INSERT OR IGNORE INTO club_creative_counts(day,activity,medium,n)
- SELECT date(stamp/1000,'unixepoch'),activity,medium,COUNT(*) FROM club_creative_sources
+ SELECT date(stamp/1000,'unixepoch'),activity,medium,COUNT(*) FROM (SELECT created AS stamp,CASE WHEN version=1 THEN 'draft' ELSE 'revision' END AS activity,medium FROM club_draft_revisions)
+ WHERE NOT EXISTS(SELECT 1 FROM club_creative_origin) GROUP BY 1,2,3;
+INSERT OR IGNORE INTO club_creative_counts(day,activity,medium,n)
+ SELECT date(stamp/1000,'unixepoch'),activity,medium,COUNT(*) FROM (SELECT created AS stamp,'studio' AS activity,'sculpture' AS medium FROM club_sculptures WHERE data IS NOT NULL)
+ WHERE NOT EXISTS(SELECT 1 FROM club_creative_origin) GROUP BY 1,2,3;
+INSERT OR IGNORE INTO club_creative_counts(day,activity,medium,n)
+ SELECT date(stamp/1000,'unixepoch'),activity,medium,COUNT(*) FROM (SELECT created AS stamp,'studio' AS activity,'motion' AS medium FROM club_motions)
+ WHERE NOT EXISTS(SELECT 1 FROM club_creative_origin) GROUP BY 1,2,3;
+INSERT OR IGNORE INTO club_creative_counts(day,activity,medium,n)
+ SELECT date(stamp/1000,'unixepoch'),activity,medium,COUNT(*) FROM (SELECT created AS stamp,'studio' AS activity,medium FROM club_studies)
+ WHERE NOT EXISTS(SELECT 1 FROM club_creative_origin) GROUP BY 1,2,3;
+INSERT OR IGNORE INTO club_creative_counts(day,activity,medium,n)
+ SELECT date(stamp/1000,'unixepoch'),activity,medium,COUNT(*) FROM (SELECT created AS stamp,'journal' AS activity,COALESCE(json_extract(payload,'$.kind'),'text') AS medium FROM club_events)
+ WHERE NOT EXISTS(SELECT 1 FROM club_creative_origin) GROUP BY 1,2,3;
+INSERT OR IGNORE INTO club_creative_counts(day,activity,medium,n)
+ SELECT date(stamp/1000,'unixepoch'),activity,medium,COUNT(*) FROM (SELECT created AS stamp,'exchange' AS activity,kind AS medium FROM club_social_messages)
  WHERE NOT EXISTS(SELECT 1 FROM club_creative_origin) GROUP BY 1,2,3;
 INSERT OR IGNORE INTO club_creative_origin(id,started,baseline)
  SELECT 1,unixepoch()*1000,COALESCE((SELECT json_group_array(json_object('day',day,'activity',activity,'medium',medium,'n',n)) FROM club_creative_counts),'[]');

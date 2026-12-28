@@ -50,5 +50,8 @@ test("creative memory: consent, independent owners, revisions, private reflectio
   for(let i=0;i<11;i++)assert.equal((await req("/atelier/drafts/extra-"+i,"A","POST",{...draft,clientId:"extra-"+i}))[0],201);
   assert.equal((await req("/atelier/drafts/too-many","A","POST",{...draft,clientId:"limit"}))[0],409);
   assert.equal((await req("/atelier/drafts","A"))[1].drafts.length,12);
+  t+=366*86400000;
+  assert.equal((await req("/atelier/drafts/next-year","A","POST",{...draft,clientId:"next-year"}))[0],201);
+  assert.equal((await req(path,"A"))[1].draft.content,"Another owner");
  }finally{sql.close();}
 });

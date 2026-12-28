@@ -61,8 +61,8 @@ export async function atelier(req,db,actor,clock,smallBody){
     if(b.expected>=40)return error("revision-limit",409);
     // Single SQL statement: compare the current revision, enforce acceptance and
     // storage bounds at the point of mutation, never overwrite a previous version.
-    const saved=await db.prepare("INSERT INTO club_draft_revisions(owner,draft_id,version,client_id,title,medium,intention,content,reflection,state,created) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE "+accepted+" AND COALESCE((SELECT MAX(version) FROM club_draft_revisions WHERE owner=? AND draft_id=?),0)=? AND (? > 0 OR (SELECT COUNT(DISTINCT draft_id) FROM club_draft_revisions WHERE owner=?)<12) ON CONFLICT DO NOTHING RETURNING "+fields)
-      .bind(actor,id,b.expected+1,b.clientId,b.title,b.medium,b.intention,b.content,b.reflection,b.state,clock(),actor,actor,id,b.expected,b.expected,actor).first();
+    const saved=await db.prepare("INSERT INTO club_draft_revisions(owner,draft_id,version,client_id,title,medium,intention,content,reflection,state,created) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE "+accepted+" AND COALESCE((SELECT MAX(version) FROM club_draft_revisions WHERE owner=? AND draft_id=?),0)=? AND (? > 0 OR (SELECT COUNT(DISTINCT draft_id) FROM club_draft_revisions WHERE owner=? AND version=1 AND created>?)<12) ON CONFLICT DO NOTHING RETURNING "+fields)
+      .bind(actor,id,b.expected+1,b.clientId,b.title,b.medium,b.intention,b.content,b.reflection,b.state,clock(),actor,actor,id,b.expected,b.expected,actor,clock()-31536000000).first();
     if(saved)return json({actor,draft:saved},201);
     // Concurrent duplicate retry still gets its original revision, not another write.
     const raced=await db.prepare("SELECT "+fields+" FROM club_draft_revisions WHERE owner=? AND client_id=?").bind(actor,b.clientId).first();
