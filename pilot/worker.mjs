@@ -1,3 +1,4 @@
+import {studies,history} from "./studies.mjs";
 import {motion} from "./motion.mjs";
 import {sculpture} from "./sculpture.mjs";
 import {social} from "./social.mjs";
@@ -49,20 +50,35 @@ export function createGateway(authenticate=(header,denied,socialOnly,onScheduled
     const ownerOnce=pathname==="/owner/first-trace";
     const ownerCreative=pathname==="/owner/creations";
     const header=req.headers.get("Authorization");
+    if(pathname==="/owner/history"){
+      if(!await authorizeCreative(header,clock()))return json({error:"unauthorized"},401);
+      return history(req,env.DB,clock);
+    }
+    if(pathname==="/viewer/exhibition"||pathname.startsWith("/viewer/exhibition/")){
+      if(!await authorizeViewer(header,clock()))return json({error:"unauthorized"},401);
+      return studies(req,env.DB,null,clock,smallBody,true);
+    }
     if(pathname==="/owner/access") {
       if(req.method!=="GET")return json({error:"method-not-allowed"},405);
       if(!await authorizeCreative(header,clock()))return json({error:"unauthorized"},401);
       return new Response(null,{status:204,headers:{"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
     }
     if((cataOnce||ownerOnce||ownerCreative) && req.method!=="POST")return json({error:"method-not-allowed"},405);
-    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : ownerCreative ? (await authorizeCreative(header,clock())?"Benoît":null) : await authenticate(header,stage=>{reason=stage;},pathname.startsWith("/social/"),()=>{scheduled=true;});
+    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : ownerCreative ? (await authorizeCreative(header,clock())?"Benoît":null) : await authenticate(header,stage=>{reason=stage;},(pathname.startsWith("/social/")||pathname.startsWith("/atelier/")),()=>{scheduled=true;});
     if (!actor) {
       const response=json({error:"unauthorized"},401);
       if (reason) response.headers.set("X-Sub-Rosa-Check",reason);
       return response;
     }
+    if(pathname.startsWith("/atelier/")&&scheduled){
+      if(pathname==="/atelier/weekly"&&req.method==="GET")return studies(req,env.DB,actor,clock,smallBody,false,true);
+      const access=await env.DB.prepare("SELECT 1 FROM club_studio_weekly w JOIN club_mail m ON m.recipient=w.actor WHERE w.actor=? AND w.enabled=1 AND m.sender='Sub Rosa' AND m.kind='invitation' AND m.id LIKE 'intronisation-v1-%' AND m.decision='accept'").bind(actor).first();
+      if(!access||pathname.endsWith("/display"))return json({error:"weekly-disabled"},403);
+    }
+    if(pathname==="/atelier/weekly")return studies(req,env.DB,actor,clock,smallBody,false,scheduled);
     if(pathname==="/mailbox"||pathname.startsWith("/mailbox/"))return mailbox(req,env.DB,actor,clock,smallBody);
     if(pathname==="/social"||pathname.startsWith("/social/"))return social(req,env.DB,actor,clock,smallBody,scheduled);
+    if(/^\/atelier\/(studies|exhibition)(?:\/|$)/.test(pathname))return studies(req,env.DB,actor,clock,smallBody);
     if(pathname==="/atelier/motions"||pathname.startsWith("/atelier/motions/"))return motion(req,env.DB,actor,clock,smallBody);
     if(pathname==="/atelier/sculptures"||pathname.startsWith("/atelier/sculptures/"))return sculpture(req,env.DB,actor,clock,smallBody,creatorTransport);
     if(pathname==="/atelier"||pathname.startsWith("/atelier/"))return atelier(req,env.DB,actor,clock,smallBody);

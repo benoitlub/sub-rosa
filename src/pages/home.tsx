@@ -1,3 +1,4 @@
+import {CreativeRecord,Gallery} from "@/components/creative-record";
 import {compactPrivateImage} from "@/lib/private-image";
 import {headAngles,headBlend,savedFaceTracking,saveFaceTracking} from "@/lib/head-response";
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
@@ -360,6 +361,7 @@ export default function Home(){
  const [ready,setReady]=useState(false),[local,setLocal]=useState(true),[status,setStatus]=useState("");
  const [viewerKey,setViewerKey]=useState(readViewerKey);
  const [ownerKey,setOwnerKey]=useState(readOwnerKey);
+ const [creativePanel,setRecord]=useState<"gallery"|"history"|null>(null);
  const [ownerOpen,setOwnerOpen]=useState(false),[journalRefresh,setJournalRefresh]=useState(0);
  const ownerTraceCount=space.items.filter(item=>item.author==="Benoît").length;
  const ownerPlacement:Vec4=[(ownerTraceCount%3-1)*3.2,Math.floor(ownerTraceCount/3)%3*1.5,Math.floor(ownerTraceCount/9)*3-2,0];
@@ -557,6 +559,8 @@ export default function Home(){
    {more&&<div id="club-commands" className="command-panel" aria-label="Autres commandes">
     {!privateViewer&&<button disabled={!ready} onClick={()=>{setMore(false);enterAim("group");}}><Users size={18} aria-hidden="true"/> Former une constellation</button>}
     {privateViewer&&viewerKey&&!ownerReady&&<button onClick={()=>{setMore(false);setCodeError("");setCodeOpen(true);}}><Plus size={18} aria-hidden="true"/> Activer le dépôt</button>}
+    {privateViewer&&viewerKey&&ready&&<button onClick={()=>{setMore(false);setRecord("gallery");}}>Exposition des études</button>}
+    {privateViewer&&viewerKey&&ownerReady&&<button onClick={()=>{setMore(false);setRecord("history");}}>Historique créatif</button>}
     {privateViewer&&viewerKey&&<button onClick={leaveViewer}><X size={18} aria-hidden="true"/> Fermer la visite privée</button>}
     {ready&&<button aria-pressed={resonance} onClick={()=>{setResonance(v=>!v);setMore(false);}}><Aperture size={18} aria-hidden="true"/> {resonance?"Arrêter la résonance":"Résonance Photism"}</button>}
     {ready&&<button onClick={()=>{setMore(false);setMusicOpen(!musicOpen);}}> <Music2 size={18} aria-hidden="true"/> Musique du volume</button>}
@@ -579,6 +583,8 @@ export default function Home(){
     <button className="primary" type="submit" disabled={checkingCode||!code.trim()}>{checkingCode?"Vérification…":"Activer le dépôt"}</button>
    </form>
   </Modal>}
+  {privateViewer&&viewerKey&&ready&&creativePanel==="gallery"&&<Modal title="Exposition des études" onClose={()=>setRecord(null)}><Gallery token={viewerKey}/></Modal>}
+  {privateViewer&&viewerKey&&ownerKey&&ownerReady&&creativePanel==="history"&&<Modal title="Historique créatif" onClose={()=>setRecord(null)}><CreativeRecord token={ownerKey}/></Modal>}
   {ownerOpen&&viewerKey&&ownerKey&&ownerReady&&<OwnerDeposit grant={ownerKey} place={ownerPlacement} onClose={()=>setOwnerOpen(false)} onSaved={id=>{setOwnerOpen(false);setJournalRefresh(n=>n+1);setSelection(id);setStatus("Ta création est dans le journal privé.");}}/>}
   {composer&&<Composer at={composer} onClose={()=>setComposer(null)} onMake={item=>{if(commit({type:"place",item})){if(Math.abs(project(item.at,angle)[3]-slice)>1)locate(item);setComposer(null);setStatus(local?"Création déposée.":"Création déposée pour cette session.");}}}/>}
   {gatherAt&&<Modal title="Une constellation, pour un moment" onClose={()=>setGatherAt(null)}>
