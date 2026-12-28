@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 type Entry={day:string;activity:string;medium:string;n:number};
 type Report={started:number;exported:number;baseline:Entry[];days:Entry[]};
 type Work={owner:string;title:string;id:string;medium:string;score:number[];shared:number};
-const label:Record<string,string>={draft:"Nouveaux textes et idées",revision:"Révisions de textes",studio:"Créations en atelier",journal:"Dépôts dans le journal",exhibit:"Mises en exposition",exchange:"Messages entre membres",review:"Retours sur ses œuvres",painting:"Peinture",interactive:"Œuvre interactive",music:"Musique",poem:"Poésie",motion:"Film",sculpture:"Sculpture",fiction:"Fiction",essay:"Essai",text:"Texte",drawing:"Dessin",feedback:"Avis",work:"Partage",conversation:"Conversation",collaboration:"Collaboration"};
+const label:Record<string,string>={draft:"Nouveaux textes et idées",revision:"Révisions de textes",studio:"Créations en atelier",journal:"Dépôts dans le journal",exhibit:"Mises en exposition",exchange:"Messages entre membres",review:"Retours sur ses œuvres",painting:"Peinture",interactive:"Œuvre interactive",music:"Musique",soundtrack:"Musique avec accompagnement",poem:"Poésie",motion:"Film",sculpture:"Sculpture",fiction:"Fiction",essay:"Essai",text:"Texte",drawing:"Dessin",feedback:"Avis",work:"Partage",conversation:"Conversation",collaboration:"Collaboration"};
 const date=(v:number)=>new Date(v).toLocaleDateString("fr-FR",{timeZone:"UTC"});
 const request=(path:string,key:string,signal:AbortSignal)=>fetch(path,{signal,headers:{Authorization:"Bearer "+key},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"}).then(r=>{if(!r.ok)throw Error();return r;});
 function ObjectView({work,token}:{work:Work;token:string}){
@@ -16,7 +16,7 @@ function ObjectView({work,token}:{work:Work;token:string}){
  },[work,token]);
  const move=(x:number,y:number)=>{if(ref.current&&work.medium==="interactive")ref.current.style.transform="perspective(500px) rotateY("+x*30+"deg) rotateX("+(-y*30)+"deg) scale(1.09)";};
  return <article><h3>{work.title}</h3><p className="hint">{work.owner} · {label[work.medium]} · {date(work.shared)}</p>
- {failed?<p>Œuvre indisponible.</p>:!url?<p>Chargement…</p>:work.medium==="music"?<audio controls src={url} style={{width:"100%"}}/>:
+ {failed?<p>Œuvre indisponible.</p>:!url?<p>Chargement…</p>:["music","soundtrack"].includes(work.medium)?<audio controls src={url} style={{width:"100%"}}/>:
  <div style={{overflow:"hidden",textAlign:"center"}}><img ref={ref} src={url} alt={work.title} style={{width:"min(100%, 300px)",transition:"transform .14s"}} onPointerMove={e=>{const b=e.currentTarget.parentElement!.getBoundingClientRect();move((e.clientX-b.left)/b.width-.5,(e.clientY-b.top)/b.height-.5);}} onPointerLeave={()=>move(0,0)}/>
  {work.medium==="interactive"&&<p><button onClick={()=>move(-.5,.2)}>Gauche</button> <button onClick={()=>move(0,0)}>Centre</button> <button onClick={()=>move(.5,.2)}>Droite</button></p>}</div>}
  </article>;

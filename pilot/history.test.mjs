@@ -61,3 +61,37 @@ test('private studies, exhibition, real PNG/WAV, historical counters and repeata
   assert.doesNotMatch(JSON.stringify(report),/SECRET|Clochette|Private Test/);
  }finally{sql.close();}
 });
+
+test('both private workshops operate before joining, without changing club decisions or exposing work',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ try{
+  for(const name of ['schema.sql','../migrations/0003_mailbox.sql','../migrations/0004_creative_memory.sql','../migrations/0005_social.sql','../migrations/0007_sculpture.sql','../migrations/0008_motion.sql','../migrations/0009_creative_history.sql'])sql.exec(file(name));
+  const db={prepare(q){const stmt=sql.prepare(q);const wrapped=args=>({first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)}),run:async()=>stmt.run(...args)});return {bind:(...args)=>wrapped(args),...wrapped([])};}};
+  const gw=createGateway(async(h,d,ok,mark)=>{if(h==='Bearer W'){mark();return 'Aloisia';}return ({'Bearer A':'Aloisia','Bearer C':'Clochette','Bearer G':'Gérard'})[h]??null;});
+  const call=(k,p,b)=>gw.fetch(new Request('https://example.invalid/atelier/'+p+'?space=personal',{method:b?'POST':'GET',headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined}),{DB:db});
+  const sample={medium:'soundtrack',title:'Test',previous:null,score:[0,0,0,0,0,0]};
+  assert.equal((await call('X','status')).status,401);
+  assert.equal((await call('G','studies/one',sample)).status,403);
+  assert.equal((await call('W','studies')).status,403);
+  for(const key of ['A','C']){
+   assert.equal((await (await call(key,'status')).json()).personal,true);
+   for(const route of ['studies','sculptures','motions'])assert.equal((await (await call(key,route)).json()).canCreate,true);
+   const id='studies/'+key;
+   assert.equal((await call(key,id,sample)).status,201);
+   const raw=Buffer.from(await (await call(key,id+'/file')).arrayBuffer());
+   assert.ok(raw.subarray(44).some(b=>b!==0));
+   execFileSync('ffmpeg',['-v','error','-xerror','-i','pipe:0','-f','null','-'],{input:raw});
+   assert.equal((await call(key,id+'/display',{share:true})).status,403);
+   assert.equal((await call(key==='A'?'C':'A',id+'/file')).status,404);
+   const draft={expected:0,clientId:'first',title:'Un jardin',medium:'poem',intention:'Observer',content:'SECRET',reflection:'privé',state:'working'};
+   assert.ok((await call(key,'drafts/first',draft)).ok);
+   assert.equal((await (await call(key,'status')).json()).invitationDecision,null);
+  }
+  assert.ok((await call('A','weekly',{enabled:true})).ok);
+  assert.ok((await call('W','studies')).ok);
+  assert.equal((await call('W','studies/A/display',{share:true})).status,403);
+  assert.ok((await call('W','weekly',{enabled:false})).ok);
+  assert.equal((await call('W','studies')).status,403);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM club_events').get().n,0);
+ }finally{sql.close();}
+});

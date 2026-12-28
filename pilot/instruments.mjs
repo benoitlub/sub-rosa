@@ -3,7 +3,17 @@ const integer=(n,a,b)=>Number.isInteger(n)&&n>=a&&n<=b;
 export function validScore(s){
  return Array.isArray(s)&&s.length>=4&&s.length<=24&&s.every(n=>integer(n,0,95));
 }
-export function audio(s){
+// Adapted from blacklace-publisher-ai 5a375bec47d0f057bd33ed17ffb6e59a7deb4398,
+// artifacts/api-server/src/publisher/studio/audio.ts, originalSoundtrack.
+// Mix the backing track at native study sample rate. The EA selects the chord offset.
+const chords=[[130.81,164.81,196],[110,130.81,164.81],[146.83,174.61,220],[98,123.47,146.83]];
+function backing(t,duration,offset){
+ const [a,b,c]=chords[(offset+Math.floor(t/3))%4],phase=2*Math.PI*t;
+ const fade=Math.min(1,t/.4,(duration-t)/.8);
+ return fade*((Math.sin(phase*a)+Math.sin(phase*b)+Math.sin(phase*c))*.012+
+  Math.sin(phase*65.4)*Math.exp(-(t%.5)*14)*.035);
+}
+export function audio(s,accompanied=false){
  const rate=22050,step=Math.floor(rate*15/(64+s[0])),samples=step*s.length;
  const bytes=new Uint8Array(44+samples*2),v=new DataView(bytes.buffer);
  const mark=(i,t)=>bytes.set(new TextEncoder().encode(t),i);
@@ -16,7 +26,9 @@ export function audio(s){
   for(let i=0;i<step;i++){
    const env=Math.min(1,i/140,(step-i)/260)*Math.exp(-2*i/step);
    const tone=Math.sin(tau*i)+.22*Math.sin(tau*i*(2+s[1]%4));
-   v.setInt16(44+2*(j*step+i),n===0?0:Math.round(tone*env*18500),true);
+   const pos=j*step+i,melody=n===0?0:tone*env*18500;
+   const mix=accompanied?backing(pos/rate,samples/rate,s[2])*65534:0;
+   v.setInt16(44+2*pos,Math.round(melody+mix),true);
   }
  }
  return bytes;

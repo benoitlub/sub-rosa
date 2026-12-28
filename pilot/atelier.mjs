@@ -1,3 +1,4 @@
+import {privateAccess,personal} from "./personal.mjs";
 import {mailboxMembers} from "./identity.mjs";
 const known=new Set(mailboxMembers);
 const media=new Set(["poem","fiction","essay","visual-concept","sound-concept","other"]);
@@ -10,18 +11,18 @@ const error=(reason,status)=>json({error:reason},status);
 const validId=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,96}$/.test(s);
 const str=(s,max,nonempty=false)=>typeof s==="string"&&s.length<=max&&(!nonempty||!!s.trim());
 const keys=new Set(["expected","clientId","title","medium","intention","content","reflection","state"]);
-// Only the authenticated recipient's foundational decision controls the atelier.
+// Personal studio access is independent of the club invitation.
 // No default or inferred acceptance; no write to the journal from this module.
 const invitation="SELECT decision FROM club_mail WHERE sender='Sub Rosa' AND kind='invitation' AND recipient=? AND id LIKE 'intronisation-v1-%' LIMIT 1";
-const accepted="EXISTS(SELECT 1 FROM club_mail WHERE sender='Sub Rosa' AND kind='invitation' AND recipient=? AND id LIKE 'intronisation-v1-%' AND decision='accept')";
 export async function atelier(req,db,actor,clock,smallBody){
+ const accepted=privateAccess(req,actor);
   if(!known.has(actor))return error("unauthorized",401);
   const {pathname,searchParams}=new URL(req.url);
   try{
     if(pathname==="/atelier/status"){
       if(req.method!=="GET")return error("method-not-allowed",405);
       const row=await db.prepare(invitation).bind(actor).first();
-      return json({actor,invitationDecision:row?.decision??null,canWrite:row?.decision==="accept"});
+      return json({actor,invitationDecision:row?.decision??null,canWrite:personal(req,actor)||row?.decision==="accept",...(personal(req,actor)?{personal:true}:{})});
     }
     if(pathname==="/atelier/drafts"){
       if(req.method!=="GET")return error("method-not-allowed",405);
@@ -52,7 +53,7 @@ export async function atelier(req,db,actor,clock,smallBody){
       ||!str(b.content,8000)||!str(b.reflection,2000)||!states.has(b.state)
       ||(b.state==="ready"&&(!b.content.trim()||!b.reflection.trim())))return error("invalid-draft",400);
     const row=await db.prepare(invitation).bind(actor).first();
-    if(row?.decision!=="accept")return error("invitation-not-accepted",403);
+    if(!personal(req,actor)&&row?.decision!=="accept")return error("invitation-not-accepted",403);
     const old=await db.prepare("SELECT "+fields+" FROM club_draft_revisions WHERE owner=? AND client_id=?").bind(actor,b.clientId).first();
     if(old){
       const same=old.draft_id===id&&old.version===b.expected+1&&["title","medium","intention","content","reflection","state"].every(k=>old[k]===b[k]);

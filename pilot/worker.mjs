@@ -1,3 +1,4 @@
+import {privateAccess,personal} from "./personal.mjs";
 import {studies,history} from "./studies.mjs";
 import {motion} from "./motion.mjs";
 import {sculpture} from "./sculpture.mjs";
@@ -70,9 +71,10 @@ export function createGateway(authenticate=(header,denied,socialOnly,onScheduled
       if (reason) response.headers.set("X-Sub-Rosa-Check",reason);
       return response;
     }
+    if(personal(req,actor)&&pathname.startsWith("/atelier/exhibition"))return json({error:"private-only"},403);
     if(pathname.startsWith("/atelier/")&&scheduled){
       if(pathname==="/atelier/weekly"&&req.method==="GET")return studies(req,env.DB,actor,clock,smallBody,false,true);
-      const access=await env.DB.prepare("SELECT 1 FROM club_studio_weekly w JOIN club_mail m ON m.recipient=w.actor WHERE w.actor=? AND w.enabled=1 AND m.sender='Sub Rosa' AND m.kind='invitation' AND m.id LIKE 'intronisation-v1-%' AND m.decision='accept'").bind(actor).first();
+      const access=await env.DB.prepare("SELECT 1 FROM club_studio_weekly WHERE actor=? AND enabled=1 AND "+privateAccess(req,actor)).bind(actor,actor).first();
       if(!access||pathname.endsWith("/display"))return json({error:"weekly-disabled"},403);
     }
     if(pathname==="/atelier/weekly")return studies(req,env.DB,actor,clock,smallBody,false,scheduled);
