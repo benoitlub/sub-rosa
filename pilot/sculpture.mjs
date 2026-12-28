@@ -72,7 +72,7 @@ export async function sculpture(req,db,actor,clock,smallBody,transport=fetch){
   // Reserve once before contacting the renderer. Abandoned unfinished reservations
   // expire after one hour. Completed works are never replaced or published.
   await db.prepare("DELETE FROM club_sculptures WHERE owner=? AND data IS NULL AND created<?").bind(actor,now-3600000).run();
-  const claim=await db.prepare("INSERT INTO club_sculptures(owner,id,title,previous,recipe,created) SELECT ?,?,?,?,?,? WHERE "+accepted+" AND (SELECT COUNT(*) FROM club_sculptures WHERE owner=?)<12 AND (SELECT COUNT(*) FROM club_sculptures WHERE owner=? AND created>?)<3 ON CONFLICT DO NOTHING RETURNING id").bind(actor,id,b.title,b.previous,recipe,now,actor,actor,actor,now-86400000).first();
+  const claim=await db.prepare("INSERT INTO club_sculptures(owner,id,title,previous,recipe,created) SELECT ?,?,?,?,?,? WHERE "+accepted+" AND (SELECT COUNT(*) FROM club_sculptures WHERE owner=? AND created>?)<12 AND (SELECT COUNT(*) FROM club_sculptures WHERE owner=? AND created>?)<3 ON CONFLICT DO NOTHING RETURNING id").bind(actor,id,b.title,b.previous,recipe,now,actor,actor,now-31536000000,actor,now-86400000).first();
   if(!claim)return err("conflict-or-limit",409);
   try{
    const result=await renderSculpture(b.recipe,transport);let data="";

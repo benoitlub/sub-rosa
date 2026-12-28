@@ -87,7 +87,7 @@ export async function motion(req,db,actor,clock,body){
   const old=await get(id);
   if(old)return old.title===b.title&&old.previous===b.previous&&old.poem_id===poemId&&old.poem_version===poemVersion&&old.recipe===recipe&&old.sha256===result.sha256?json({actor,motion:summary(old)}):err("motion-conflict",409);
   const now=clock();
-  const row=await db.prepare("INSERT INTO club_motions(owner,id,title,previous,poem_id,poem_version,recipe,created,data,sha256,inspection) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE "+accepted+" AND (SELECT COUNT(*) FROM club_motions WHERE owner=?)<12 AND (SELECT COUNT(*) FROM club_motions WHERE owner=? AND created>?)<3 ON CONFLICT DO NOTHING RETURNING "+meta).bind(actor,id,b.title,b.previous,poemId,poemVersion,recipe,now,b.data,result.sha256,JSON.stringify(result.inspection),actor,actor,actor,now-86400000).first();
+  const row=await db.prepare("INSERT INTO club_motions(owner,id,title,previous,poem_id,poem_version,recipe,created,data,sha256,inspection) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE "+accepted+" AND (SELECT COUNT(*) FROM club_motions WHERE owner=? AND created>?)<12 AND (SELECT COUNT(*) FROM club_motions WHERE owner=? AND created>?)<3 ON CONFLICT DO NOTHING RETURNING "+meta).bind(actor,id,b.title,b.previous,poemId,poemVersion,recipe,now,b.data,result.sha256,JSON.stringify(result.inspection),actor,actor,now-31536000000,actor,now-86400000).first();
   return row?json({actor,motion:summary(row)},201):err("conflict-or-limit",409);
  }catch{return err("motion-unavailable",503);}
 }
