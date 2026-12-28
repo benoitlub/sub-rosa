@@ -1,3 +1,4 @@
+import {motion} from "./motion.mjs";
 import {sculpture} from "./sculpture.mjs";
 import {social} from "./social.mjs";
 import {atelier} from "./atelier.mjs";
@@ -12,11 +13,11 @@ const json=(value,status=200)=>Response.json(value,{status,headers:{
   "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
 }});
 
-async function smallBody(request) {
+async function smallBody(request, maximum=350000) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type")||"") || !request.body)
     throw Error("invalid-body");
   const reader=request.body.getReader();
-  const bytes=new Uint8Array(350000);
+  const bytes=new Uint8Array(maximum);
   let length=0;
   try {
     for (;;) {
@@ -62,6 +63,7 @@ export function createGateway(authenticate=(header,denied,socialOnly,onScheduled
     }
     if(pathname==="/mailbox"||pathname.startsWith("/mailbox/"))return mailbox(req,env.DB,actor,clock,smallBody);
     if(pathname==="/social"||pathname.startsWith("/social/"))return social(req,env.DB,actor,clock,smallBody,scheduled);
+    if(pathname==="/atelier/motions"||pathname.startsWith("/atelier/motions/"))return motion(req,env.DB,actor,clock,smallBody);
     if(pathname==="/atelier/sculptures"||pathname.startsWith("/atelier/sculptures/"))return sculpture(req,env.DB,actor,clock,smallBody,creatorTransport);
     if(pathname==="/atelier"||pathname.startsWith("/atelier/"))return atelier(req,env.DB,actor,clock,smallBody);
     const modelMatch=/^\/refuges\/([A-Za-z0-9_-]{1,128})\/models(?:\/([A-Za-z0-9_-]{1,128}))?$/.exec(pathname);
