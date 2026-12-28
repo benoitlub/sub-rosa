@@ -1,3 +1,4 @@
+import {atelier} from "./atelier.mjs";
 import {mailbox} from "./mailbox.mjs";
 import {generateProcedural} from "./procedural-refuge.mjs";
 import {refugeRepository} from "../src/lib/refuge-persistence.ts";
@@ -58,6 +59,7 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
       return response;
     }
     if(pathname==="/mailbox"||pathname.startsWith("/mailbox/"))return mailbox(req,env.DB,actor,clock,smallBody);
+    if(pathname==="/atelier"||pathname.startsWith("/atelier/"))return atelier(req,env.DB,actor,clock,smallBody);
     const modelMatch=/^\/refuges\/([A-Za-z0-9_-]{1,128})\/models(?:\/([A-Za-z0-9_-]{1,128}))?$/.exec(pathname);
     if(modelMatch){
       const [,id,assetId]=modelMatch, repository=refugeRepository(env.DB);
