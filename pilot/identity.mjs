@@ -6,6 +6,7 @@ const bindings = new Map([
   ["1290832352", ["benoitlub/poulpe-fiction", "Gérard"]],
   ["1250010833", ["benoitlub/blacklace-echo", "Aloisia"]],
 ]);
+export const mailboxMembers = Object.freeze([...Array.from(bindings.values(), b=>b[1]), "Gérard II"]);
 const decode = value => {
   if (!/^[\w-]+$/.test(value)) throw new Error("malformed-token");
   return Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(value.length/4)*4,"=")), c => c.charCodeAt(0));
