@@ -1,3 +1,4 @@
+import {sculpture} from "./sculpture.mjs";
 import {social} from "./social.mjs";
 import {atelier} from "./atelier.mjs";
 import {mailbox} from "./mailbox.mjs";
@@ -61,6 +62,7 @@ export function createGateway(authenticate=(header,denied,socialOnly,onScheduled
     }
     if(pathname==="/mailbox"||pathname.startsWith("/mailbox/"))return mailbox(req,env.DB,actor,clock,smallBody);
     if(pathname==="/social"||pathname.startsWith("/social/"))return social(req,env.DB,actor,clock,smallBody,scheduled);
+    if(pathname==="/atelier/sculptures"||pathname.startsWith("/atelier/sculptures/"))return sculpture(req,env.DB,actor,clock,smallBody,creatorTransport);
     if(pathname==="/atelier"||pathname.startsWith("/atelier/"))return atelier(req,env.DB,actor,clock,smallBody);
     const modelMatch=/^\/refuges\/([A-Za-z0-9_-]{1,128})\/models(?:\/([A-Za-z0-9_-]{1,128}))?$/.exec(pathname);
     if(modelMatch){
