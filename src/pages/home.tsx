@@ -3,7 +3,7 @@ import {compactPrivateImage} from "@/lib/private-image";
 import {headAngles,headBlend,savedFaceTracking,saveFaceTracking} from "@/lib/head-response";
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
 import {Billboard,Line,OrbitControls,Stars} from "@react-three/drei";
-import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
+import {Component,lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from "react";
 import type {ChangeEvent, FormEvent, MutableRefObject, PointerEvent as ReactPointerEvent, ReactNode} from "react";
 import * as T from "three";
 import {Aperture,Music2,Camera,ChevronDown,ChevronUp,CircleHelp,Ellipsis,Eye,EyeOff,Orbit,Plus,Search,Users,X} from "lucide-react";
@@ -16,6 +16,15 @@ import {events,record} from "@/lib/space-store";
 import {ClosedVisit,forgetViewerKey,privateViewer,readPrivateCreations,readViewerKey,readOwnerKey,forgetOwnerKey,publishOwnerCreation,ownerCode,rememberOwnerKey,verifyOwnerCode} from "@/lib/private-viewer";
 import {silentBands} from "@/lib/photism-engine";
 import type {Bands} from "@/lib/photism-engine";
+// The volume is optional. A failed GPU context must not take down the private journal.
+class VolumeBoundary extends Component<{children:ReactNode},{failed:boolean}> {
+ state={failed:false};
+ static getDerivedStateFromError(){return {failed:true};}
+ render(){
+  if(!this.state.failed)return this.props.children;
+  return <div role="status" style={{position:"absolute",top:"19%",left:"8%",right:"8%",textAlign:"center",fontSize:"0.86rem",color:"#eeded1"}}>Mode sans 3D · Le répertoire reste accessible.</div>;
+ }
+}
 const FaceCamera=lazy(()=>import("@/components/face-camera").then(x=>({default:x.CameraNavigator})));
 const colors=["#f8cc9a","#ffeab7","#f69bc3","#b2b4ff","#8cded0","#76c4da","#e5b4f1","#bded92","#ffa997"];
 const colorFor=(who:Author)=>who==="Visiteur"||who==="Benoît"?"#dcb8ee":colors[MEMBERS.indexOf(who==="Gérard II"?"L’autre Gérard":who)];
@@ -520,9 +529,9 @@ export default function Home(){
  const placementNote=aim?.kind==="group"?"Choisir la place du triangle":aim?.kind==="move"?"Choisir la nouvelle position":"Choisir la place de ta création";
  return <main className="space">
   <div className="viewport" aria-label="Volume Sub Rosa">
-   <Canvas camera={{position:[0,1.3,8.5],near:.05,far:300000,fov:50}} dpr={[1,1.5]} gl={{antialias:true}} fallback={<p className="no-gl">La 3D est indisponible ici. Les créations restent accessibles dans le répertoire.</p>}>
+   <VolumeBoundary><Canvas camera={{position:[0,1.3,8.5],near:.05,far:300000,fov:50}} dpr={[1,1.5]} gl={{antialias:true}} fallback={<p className="no-gl">La 3D est indisponible ici. Les créations restent accessibles dans le répertoire.</p>}>
     <Suspense fallback={null}><View travel={travel} face={face} space={space} angle={angle} slice={slice} cursor={aim?{distance,shift,update:updateCursor}:null} jump={jump} onItem={openItem} onGroup={openGroup} labels={labels.current} bass={bass} bands={bands} resonance={resonance} scattered={scattered} toggleStars={toggleStars}/></Suspense>
-   </Canvas>
+   </Canvas></VolumeBoundary>
   </div>
   <div className="spatial-labels" style={{visibility:contemplate?"hidden":"visible"}}>
    {space.items.map(item=><button key={item.id} ref={node=>bindLabel("item:"+item.id,node)} hidden className={item.kind==="object"?"exhibit":"exhibit trace-label"} style={{borderColor:item.kind==="object"?item.color:colorFor(item.author)}} onClick={()=>openItem(item.id)} aria-label={`Contempler ${item.title}`}>
