@@ -11,20 +11,31 @@ const active="closed IS NULL AND decision1='accept' AND (peer2 IS NULL OR decisi
 const state=r=>r.closed!=null?"closed":r.decision1==="accept"&&(r.peer2===null||r.decision2==="accept")?"active":"pending";
 const summary=r=>({...r,state:state(r)});
 const kinds=new Set(["conversation","feedback","collaboration","work"]);
-export async function social(req,db,actor,clock,smallBody){
+export async function social(req,db,actor,clock,smallBody,scheduled=false){
  if(!known.has(actor))return err("unauthorized",401);
  const {pathname,searchParams}=new URL(req.url);
  const get=async(id)=>db.prepare("SELECT * FROM club_social_rooms WHERE id=? AND "+member).bind(id,actor,actor,actor).first();
  const opted=async()=>!!(await db.prepare("SELECT enabled FROM club_social_preferences WHERE actor=?").bind(actor).first())?.enabled;
+ const automatic=async()=>!!(await db.prepare("SELECT enabled FROM club_social_automatic WHERE actor=?").bind(actor).first())?.enabled;
  const has=async(name)=>!!(await db.prepare("SELECT enabled FROM club_social_preferences WHERE actor=?").bind(name).first())?.enabled;
  try{
+  if(scheduled&&pathname!=="/social/status"&&(!await opted()||!await automatic()))return err("automatic-disabled",403);
   if(pathname==="/social/status"){
-   if(req.method==="GET")return json({actor,enabled:await opted()});
+   if(req.method==="GET"){const enabled=await opted();return json({actor,enabled,automatic:enabled&&await automatic()});}
    if(req.method!=="POST")return err("method-not-allowed",405);
    let b;try{b=await smallBody(req);}catch{return err("invalid-body",400);}
-   if(!exact(b,["enabled"])||typeof b.enabled!=="boolean")return err("invalid-preference",400);
-   await db.prepare("INSERT INTO club_social_preferences(actor,enabled,updated) VALUES(?,?,?) ON CONFLICT(actor) DO UPDATE SET enabled=excluded.enabled,updated=excluded.updated").bind(actor,+b.enabled,clock()).run();
-   return json({actor,enabled:b.enabled});
+   const setSocial=exact(b,["enabled"]), setAuto=exact(b,["automatic"]);
+   if(!(setSocial||setAuto)||typeof (setSocial?b.enabled:b.automatic)!=="boolean")return err("invalid-preference",400);
+   // Scheduled visits cannot opt in or reactivate a paused preference.
+   if(scheduled&&(b.enabled===true||b.automatic===true||!await opted()||!await automatic()))return err("automatic-disabled",403);
+   if(setSocial)await db.prepare("INSERT INTO club_social_preferences(actor,enabled,updated) VALUES(?,?,?) ON CONFLICT(actor) DO UPDATE SET enabled=excluded.enabled,updated=excluded.updated").bind(actor,+b.enabled,clock()).run();
+   else {
+    if(b.automatic&&!await opted())return err("social-disabled",403);
+    const saved=await db.prepare("INSERT INTO club_social_automatic(actor,enabled,updated) SELECT ?,?,? WHERE ?=0 OR "+enabled+" ON CONFLICT(actor) DO UPDATE SET enabled=excluded.enabled,updated=excluded.updated RETURNING enabled").bind(actor,+b.automatic,clock(),+b.automatic,actor).first();
+    if(!saved)return err("social-disabled",403);
+   }
+   const enabledNow=await opted();
+   return json({actor,enabled:enabledNow,automatic:enabledNow&&await automatic()});
   }
   if(pathname==="/social/members"){
    if(req.method!=="GET")return err("method-not-allowed",405);
