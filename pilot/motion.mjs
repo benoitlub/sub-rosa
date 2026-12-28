@@ -1,3 +1,4 @@
+import {privateAccess} from "./personal.mjs";
 import {mailboxMembers} from "./identity.mjs";
 const known=new Set(mailboxMembers),limit=400*1024;
 const json=(value,status=200)=>Response.json(value,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}});
@@ -5,7 +6,6 @@ const err=(error,status)=>json({error},status);
 const idOK=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,96}$/.test(v);
 const str=(v,n)=>typeof v==="string"&&!!v.trim()&&v.length<=n;
 const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
-const accepted="EXISTS(SELECT 1 FROM club_mail WHERE sender='Sub Rosa' AND kind='invitation' AND recipient=? AND id LIKE 'intronisation-v1-%' AND decision='accept')";
 const meta="id,title,previous,poem_id,poem_version,recipe,created,sha256,inspection,reviewed,verdict,reflection";
 const summary=r=>({...r,recipe:JSON.parse(r.recipe),inspection:JSON.parse(r.inspection)});
 const num=(v,a,b)=>typeof v==="number"&&Number.isFinite(v)&&v>=a&&v<=b;
@@ -49,6 +49,7 @@ export async function inspectMotion(s,claimed){
  return {sha256,inspection:{container:"mp4",videoSampleEntry:"avc1",width:480,height:480,duration,tracks:1,byteLength:b.length,serverVerification:"container-and-sha256-only"}};
 }
 export async function motion(req,db,actor,clock,body){
+ const accepted=privateAccess(req,actor);
  if(!known.has(actor))return err("unauthorized",401);
  const path=new URL(req.url).pathname;
  const canCreate=async()=>!!(await db.prepare("SELECT "+accepted+" AS allowed").bind(actor).first())?.allowed;

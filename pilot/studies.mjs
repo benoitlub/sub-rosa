@@ -1,9 +1,9 @@
+import {privateAccess,clubAccess} from "./personal.mjs";
 import {mailboxMembers} from "./identity.mjs";
 import {validScore,painting,audio} from "./instruments.mjs";
 const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
 const json=(v,status=200)=>Response.json(v,{status,headers});
 const error=(error,status)=>json({error},status);
-const accepted="EXISTS(SELECT 1 FROM club_mail WHERE sender='Sub Rosa' AND kind='invitation' AND recipient=? AND id LIKE 'intronisation-v1-%' AND decision='accept')";
 const meta="owner,id,title,medium,score,created,previous,shared";
 const summary=x=>({...x,score:JSON.parse(x.score)});
 const idOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(x);
@@ -16,6 +16,7 @@ export async function history(req,db,clock){
  }catch{return error("history-unavailable",503);}
 }
 export async function studies(req,db,actor,clock,body,viewer=false,scheduled=false){
+ const accepted=privateAccess(req,actor);
  const path=new URL(req.url).pathname;
  if(!viewer&&!mailboxMembers.includes(actor))return error("unauthorized",401);
  try{
@@ -58,17 +59,17 @@ export async function studies(req,db,actor,clock,body,viewer=false,scheduled=fal
   let b;try{b=await body(req);}catch{return error("invalid-body",400);}
   if(action==="display"){
    if(!b||Object.keys(b).length!==1||typeof b.share!=="boolean")return error("invalid-choice",400);
-   if(b.share&&!await access())return error("not-accepted",403);
-   const row=await db.prepare("UPDATE club_studies SET shared=CASE WHEN ?=1 THEN COALESCE(shared,?) ELSE NULL END WHERE owner=? AND id=? AND (?=0 OR "+accepted+") RETURNING "+meta).bind(+b.share,clock(),actor,id,+b.share,actor).first();
+   if(b.share&&!(await db.prepare("SELECT "+clubAccess+" AS allowed").bind(actor).first())?.allowed)return error("not-accepted",403);
+   const row=await db.prepare("UPDATE club_studies SET shared=CASE WHEN ?=1 THEN COALESCE(shared,?) ELSE NULL END WHERE owner=? AND id=? AND (?=0 OR "+clubAccess+") RETURNING "+meta).bind(+b.share,clock(),actor,id,+b.share,actor).first();
    return row?json({actor,work:summary(row)}):error("not-found",404);
   }
   if(!await access())return error("not-accepted",403);
-  if(!b||Object.keys(b).length!==4||!['painting','music','interactive'].includes(b.medium)||!validScore(b.score)||typeof b.title!=='string'||!b.title.trim()||b.title.length>96||!(b.previous===null||idOK(b.previous)))return error("invalid-score",400);
+  if(!b||Object.keys(b).length!==4||!['painting','music','interactive','soundtrack'].includes(b.medium)||!validScore(b.score)||typeof b.title!=='string'||!b.title.trim()||b.title.length>96||!(b.previous===null||idOK(b.previous)))return error("invalid-score",400);
   const get=id=>db.prepare("SELECT "+meta+" FROM club_studies WHERE owner=? AND id=?").bind(actor,id).first();
   const score=JSON.stringify(b.score),old=await get(id);
   if(old)return old.title===b.title&&old.medium===b.medium&&old.score===score&&old.previous===b.previous?json({actor,work:summary(old)}):error("conflict",409);
   if(b.previous!==null&&!(await get(b.previous)))return error("not-found",404);
-  const raw=b.medium==="music"?audio(b.score):await painting(b.score);
+  const raw=b.medium==="music"?audio(b.score):b.medium==="soundtrack"?audio(b.score,true):await painting(b.score);
   let binary="";for(let i=0;i<raw.length;i+=8192)binary+=String.fromCharCode(...raw.subarray(i,i+8192));
   const now=clock();
   const row=await db.prepare("INSERT INTO club_studies(owner,id,title,medium,previous,score,created,data) SELECT ?,?,?,?,?,?,?,? WHERE "+accepted+" AND (SELECT COUNT(*) FROM club_studies WHERE owner=? AND created>?)<3 AND (SELECT COUNT(*) FROM club_studies WHERE owner=? AND created>?)<48 ON CONFLICT DO NOTHING RETURNING "+meta).bind(actor,id,b.title,b.medium,b.previous,score,now,btoa(binary),actor,actor,now-86400000,actor,now-31536000000).first();
@@ -77,5 +78,5 @@ export async function studies(req,db,actor,clock,body,viewer=false,scheduled=fal
 }
 function file(row){
  if(!row)return error("not-found",404);
- return new Response(Uint8Array.from(atob(row.data),x=>x.charCodeAt(0)),{headers:{...headers,"Content-Type":row.medium==="music"?"audio/wav":"image/png"}});
+ return new Response(Uint8Array.from(atob(row.data),x=>x.charCodeAt(0)),{headers:{...headers,"Content-Type":["music","soundtrack"].includes(row.medium)?"audio/wav":"image/png"}});
 }

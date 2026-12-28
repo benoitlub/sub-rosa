@@ -1,3 +1,4 @@
+import {privateAccess} from "./personal.mjs";
 import {mailboxMembers} from "./identity.mjs";
 const known=new Set(mailboxMembers), origin="https://blacklace-metaverse.benoitlubert.workers.dev", maximum=180*1024;
 const json=(v,status=200)=>Response.json(v,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"}});
@@ -8,7 +9,6 @@ const str=(x,n)=>typeof x==="string"&&!!x.trim()&&x.length<=n;
 const vec=(v,min,max)=>Array.isArray(v)&&v.length===3&&v.every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max);
 const shapes=new Set(["box","sphere","torus","cone","cylinder"]);
 export const validRecipe=b=>exact(b,["parts"])&&Array.isArray(b.parts)&&b.parts.length>=1&&b.parts.length<=16&&b.parts.every(p=>exact(p,["shape","position","scale","rotation","color"])&&shapes.has(p.shape)&&vec(p.position,-4,4)&&vec(p.scale,.05,4)&&vec(p.rotation,-360,360)&&typeof p.color==="string"&&/^#[a-f0-9]{6}$/i.test(p.color));
-const accepted="EXISTS(SELECT 1 FROM club_mail WHERE sender='Sub Rosa' AND kind='invitation' AND recipient=? AND id LIKE 'intronisation-v1-%' AND decision='accept')";
 const meta="id,title,previous,recipe,created,sha256,inspection,reviewed,verdict,reflection";
 const summary=r=>({...r,recipe:JSON.parse(r.recipe),inspection:r.inspection?JSON.parse(r.inspection):null});
 export async function renderSculpture(recipe,transport=fetch){
@@ -34,6 +34,7 @@ export async function renderSculpture(recipe,transport=fetch){
  return {bytes,sha256,inspection:{provider:"metaverse-creator/sculpture-v1",parts:g.nodes.length,triangles,byteLength:n}};
 }
 export async function sculpture(req,db,actor,clock,smallBody,transport=fetch){
+ const accepted=privateAccess(req,actor);
  if(!known.has(actor))return err("unauthorized",401);
  const {pathname}=new URL(req.url);
  const canCreate=async()=>!!(await db.prepare("SELECT "+accepted+" AS allowed").bind(actor).first())?.allowed;
