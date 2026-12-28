@@ -202,3 +202,14 @@ test("new EA identities are bound to their own signed workflows",async()=>{
  assert.equal(await check(await token({...a,workflow_ref:g2.workflow_ref})),null);
  assert.equal(await check(await token({...g2,repository_id:a.repository_id})),null);
 });
+
+test("scheduled identity limited to social routes and two agents",async()=>{
+ const cs=await token({...c,event_name:"schedule"});
+ assert.equal(await check(cs),null);
+ let scheduled=false;
+ assert.equal(await identity(cs,key,now,()=>{},true,()=>{scheduled=true;}),"Clochette");
+ assert.equal(scheduled,true);
+ assert.equal(await identity(await token({...g,event_name:"schedule"}),key,now,()=>{},true),null);
+ const a=claims("benoitlub/blacklace-echo","1250010833");
+ assert.equal(await identity(await token({...a,event_name:"schedule"}),key,now,()=>{},true),"Aloisia");
+});

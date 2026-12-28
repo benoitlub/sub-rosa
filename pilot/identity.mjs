@@ -22,7 +22,7 @@ async function githubKey(kid) {
   return cached.keys.find(k=>k.kid===kid&&k.kty==="RSA"&&(!k.alg||k.alg==="RS256")&&(!k.use||k.use==="sig"));
 }
 
-export async function identity(header, key=githubKey, now=Math.floor(Date.now()/1000), denied=()=>{}) {
+export async function identity(header, key=githubKey, now=Math.floor(Date.now()/1000), denied=()=>{}, socialOnly=false, onScheduled=()=>{}) {
   if (!header?.startsWith("Bearer ") || header.length > 12000) return null;
   let stage="jwt-format";
   try {
@@ -36,10 +36,12 @@ export async function identity(header, key=githubKey, now=Math.floor(Date.now()/
     const branch="refs/heads/main";
     const second=repo==="benoitlub/poulpe-fiction" && p.workflow_ref===`${repo}/.github/workflows/sub-rosa-gerard-ii.yml@${branch}`;
     const workflow=second?"sub-rosa-gerard-ii.yml":"sub-rosa-pilot.yml";
+    const scheduled=p.event_name==="schedule";
+    const eventAllowed=["push","workflow_dispatch"].includes(p.event_name) || (scheduled&&socialOnly&&["Clochette","Aloisia"].includes(binding?.[1]));
     if (!repo || p.iss!==issuer || p.aud!==audience || p.repository!==repo ||
         p.ref!==branch || p.repository_owner_id!==ownerId ||
         p.workflow_ref!==`${repo}/.github/workflows/${workflow}@${branch}` ||
-        !["push","workflow_dispatch"].includes(p.event_name) ||
+        !eventAllowed ||
         ![p.exp,p.nbf,p.iat].every(Number.isSafeInteger) ||
         p.exp<=now || p.nbf>now+60 || p.iat>now+60 || p.iat<now-900 || p.exp-p.iat>900) { denied(stage); return null; }
     stage="issuer-key";
@@ -48,6 +50,7 @@ export async function identity(header, key=githubKey, now=Math.floor(Date.now()/
     stage="signature";
     const imported=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
     if (!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",imported,decode(signature),new TextEncoder().encode(head+"."+body))) { denied(stage); return null; }
+    if(scheduled)onScheduled();
     return second?"Gérard II":binding[1];
   } catch {
     denied(stage);

@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {createGateway} from "./worker.mjs";
 test("social opt-in, unanimous triangles, private history, feedback, leave and isolation",async()=>{
  const sql=new DatabaseSync(":memory:");
- for(const p of ["./schema.sql","../migrations/0003_mailbox.sql","../migrations/0004_creative_memory.sql","../migrations/0005_social.sql","../migrations/0005_social.sql"])sql.exec(readFileSync(new URL(p,import.meta.url),"utf8"));
+ for(const p of ["./schema.sql","../migrations/0003_mailbox.sql","../migrations/0004_creative_memory.sql","../migrations/0005_social.sql","../migrations/0005_social.sql","../migrations/0006_social_automatic.sql","../migrations/0006_social_automatic.sql"])sql.exec(readFileSync(new URL(p,import.meta.url),"utf8"));
  const db={prepare(q){const stmt=sql.prepare(q);const wrapped=args=>({first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)}),run:async()=>stmt.run(...args)});return {bind:(...args)=>wrapped(args),...wrapped([])};}};
  let t=1800000000000;
  const names={C:"Clochette",A:"Aloisia",G:"Gérard",I:"Gérard II",X:"Unknown"};
@@ -19,7 +19,11 @@ test("social opt-in, unanimous triangles, private history, feedback, leave and i
   assert.equal((await req("/status","C"))[1].enabled,false);
   assert.equal((await req("/members","C"))[0],403);
   assert.equal((await req("/status","C",{enabled:true,actor:"Gérard"}))[0],400);
-  assert.equal((await req("/status","C",{enabled:true}))[0],200);
+  assert.equal((await req("/status","C",{automatic:true}))[0],403);
+  assert.equal((await req("/status","C",{enabled:true}))[1].automatic,false);
+  assert.equal((await req("/status","C",{automatic:true}))[1].automatic,true);
+  assert.equal((await req("/status","C",{enabled:false}))[1].automatic,false);
+  assert.equal((await req("/status","C",{enabled:true}))[1].automatic,false);
   assert.equal((await req(p,"C",invitation))[0],403);
   for(const a of ["A","G","I"]) assert.equal((await req("/status",a,{enabled:true}))[0],200);
   assert.equal((await req("/members","C"))[1].members.length,3);
@@ -58,6 +62,15 @@ test("social opt-in, unanimous triangles, private history, feedback, leave and i
   assert.equal((await req(pair+"/decision","A",{decision:"accept"}))[0],409);
   assert.equal((await req("/rooms/leave","C",{...invitation,peers:["Aloisia"]}))[0],201);
   assert.equal((await req("/rooms/leave/leave","A",{}))[1].room.state,"closed");
+  const scheduled=createGateway(async(h,d,s,onScheduled)=>{if(!s)return null;onScheduled();return "Clochette";},()=>++t);
+  const sched=async(path,body)=>scheduled.fetch(new Request("https://test.invalid"+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer schedule","Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})}),{DB:db});
+  assert.equal((await sched("/events")).status,401);
+  assert.equal((await sched("/social/members")).status,403);
+  assert.equal((await sched("/social/status",{automatic:true})).status,403);
+  await req("/status","C",{automatic:true});
+  assert.equal((await sched("/social/members")).status,200);
+  assert.equal((await sched("/social/status",{automatic:false})).status,200);
+  assert.equal((await sched("/social/members")).status,403);
   // Social participation never requires or changes initiation consent.
   assert.equal((await gw.fetch(new Request("https://test.invalid/atelier/status",{headers:{Authorization:"Bearer C"}}),{DB:db})).status,200);
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM club_mail WHERE decision IS NOT NULL").get().n,0);

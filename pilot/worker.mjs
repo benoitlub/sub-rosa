@@ -29,7 +29,7 @@ async function smallBody(request) {
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,length)));
 }
 
-export function createGateway(authenticate=(header,denied)=>identity(header,undefined,undefined,denied), clock=Date.now, authorizeViewer=mayView, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy), creatorTransport=fetch, authorizeOwner=(header,now)=>mayView(header,now,ownerOncePolicy), authorizeCreative=(header,now)=>mayView(header,now,ownerCreativePolicy)) {
+export function createGateway(authenticate=(header,denied,socialOnly,onScheduled)=>identity(header,undefined,undefined,denied,socialOnly,onScheduled), clock=Date.now, authorizeViewer=mayView, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy), creatorTransport=fetch, authorizeOwner=(header,now)=>mayView(header,now,ownerOncePolicy), authorizeCreative=(header,now)=>mayView(header,now,ownerCreativePolicy)) {
   return {async fetch(req,env) {
     const {pathname,searchParams}=new URL(req.url);
     if (req.method==="GET"&&pathname==="/health") {
@@ -42,7 +42,7 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
       const rows=await env.DB.prepare("SELECT actor,kind,payload FROM club_events ORDER BY seq DESC LIMIT 100").all();
       return json({events:rows.results.reverse().map(row=>({...row,payload:JSON.parse(row.payload)}))});
     }
-    let reason;
+    let reason,scheduled=false;
     const cataOnce=pathname==="/cata/first-trace";
     const ownerOnce=pathname==="/owner/first-trace";
     const ownerCreative=pathname==="/owner/creations";
@@ -53,14 +53,14 @@ export function createGateway(authenticate=(header,denied)=>identity(header,unde
       return new Response(null,{status:204,headers:{"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
     }
     if((cataOnce||ownerOnce||ownerCreative) && req.method!=="POST")return json({error:"method-not-allowed"},405);
-    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : ownerCreative ? (await authorizeCreative(header,clock())?"Benoît":null) : await authenticate(header,stage=>{reason=stage;});
+    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : ownerCreative ? (await authorizeCreative(header,clock())?"Benoît":null) : await authenticate(header,stage=>{reason=stage;},pathname.startsWith("/social/"),()=>{scheduled=true;});
     if (!actor) {
       const response=json({error:"unauthorized"},401);
       if (reason) response.headers.set("X-Sub-Rosa-Check",reason);
       return response;
     }
     if(pathname==="/mailbox"||pathname.startsWith("/mailbox/"))return mailbox(req,env.DB,actor,clock,smallBody);
-    if(pathname==="/social"||pathname.startsWith("/social/"))return social(req,env.DB,actor,clock,smallBody);
+    if(pathname==="/social"||pathname.startsWith("/social/"))return social(req,env.DB,actor,clock,smallBody,scheduled);
     if(pathname==="/atelier"||pathname.startsWith("/atelier/"))return atelier(req,env.DB,actor,clock,smallBody);
     const modelMatch=/^\/refuges\/([A-Za-z0-9_-]{1,128})\/models(?:\/([A-Za-z0-9_-]{1,128}))?$/.exec(pathname);
     if(modelMatch){
