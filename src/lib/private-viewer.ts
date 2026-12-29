@@ -1,3 +1,4 @@
+import {DEVICE,privateAuth} from "./owner-device";
 import { readCreation, type Creation } from "./sherlock-space";
 
 export const privateViewer = import.meta.env.VITE_SUB_ROSA_PRIVATE_VIEWER === "1";
@@ -18,7 +19,7 @@ export function readViewerKey(): string {
   const parsed=parseVisitFragment(location.hash);
   if(parsed) {
     currentViewer=parsed.viewer;
-    if(parsed.owner)rememberOwnerKey(parsed.owner);
+    if(parsed.owner)rememberOwnerKey(parsed.owner);else forgetOwnerKey();
     try { sessionStorage.setItem(storageName, parsed.viewer); } catch { /* memory stays available */ }
     history.replaceState(null,"",location.pathname+location.search);
     return currentViewer;
@@ -51,10 +52,10 @@ export function visitorCreations(value: unknown): Creation[] {
 }
 
 export async function readPrivateCreations(key: string, signal: AbortSignal) {
-  if (!isKey(key)) throw new ClosedVisit();
+  if (key!==DEVICE&&!isKey(key)) throw new ClosedVisit();
   const response = await fetch("./viewer/events", {
-    signal, headers: { Authorization: "Bearer " + key }, cache:"no-store",
-    redirect:"error", credentials:"omit", referrerPolicy:"no-referrer",
+    signal, ...privateAuth(key), cache:"no-store",
+    redirect:"error", referrerPolicy:"no-referrer",
   });
   if (response.status === 401) throw new ClosedVisit();
   if (!response.ok) throw Error("Journal temporairement indisponible.");
@@ -81,16 +82,17 @@ export function ownerCode(input:string):string {
   }catch{return "";}
 }
 export async function verifyOwnerCode(key:string) {
-  const result=await fetch("./owner/access",{headers:{Authorization:"Bearer "+key},cache:"no-store",
-    redirect:"error",credentials:"omit",referrerPolicy:"no-referrer"});
+  const result=await fetch("./owner/access",{...privateAuth(key),cache:"no-store",
+    redirect:"error",referrerPolicy:"no-referrer"});
+  if(result.status!==204&&result.status!==401)throw Error("Vérification indisponible");
   return result.status===204;
 }
 
 type OwnerContent={kind:"text";text:string}|{kind:"drawing";mime:"image/png";data:string}|{kind:"image-link";url:string};
 export type OwnerCreation=OwnerContent&{title:string;at:number[];clientId:string};
 export async function publishOwnerCreation(key:string,item:OwnerCreation){
-  const response=await fetch("./owner/creations",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
-    body:JSON.stringify({kind:"CREATE",payload:item}),cache:"no-store",redirect:"error",credentials:"omit",referrerPolicy:"no-referrer"});
+  const response=await fetch("./owner/creations",{method:"POST",...privateAuth(key),headers:{...privateAuth(key).headers,"Content-Type":"application/json"},
+    body:JSON.stringify({kind:"CREATE",payload:item}),cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"});
   if(response.status===401)throw Error("Ce lien de dépôt n’est plus valide.");
   if(response.status===429)throw Error("La limite quotidienne de dépôts est atteinte.");
   if(response.status===400)throw Error("Ce texte, cette image ou ce lien ne peut pas être déposé.");

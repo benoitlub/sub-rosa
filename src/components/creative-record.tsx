@@ -1,10 +1,11 @@
+import {privateAuth} from "@/lib/owner-device";
 import {useEffect,useRef,useState} from "react";
 type Entry={day:string;activity:string;medium:string;n:number};
 type Report={started:number;exported:number;baseline:Entry[];days:Entry[]};
 type Work={owner:string;title:string;id:string;medium:string;score:number[];shared:number};
 const label:Record<string,string>={draft:"Nouveaux textes et idées",revision:"Révisions de textes",studio:"Créations en atelier",journal:"Dépôts dans le journal",exhibit:"Mises en exposition",exchange:"Messages entre membres",review:"Retours sur ses œuvres",painting:"Peinture",interactive:"Œuvre interactive",music:"Musique",soundtrack:"Musique avec accompagnement",poem:"Poésie",motion:"Film",sculpture:"Sculpture",fiction:"Fiction",essay:"Essai",text:"Texte",drawing:"Dessin",feedback:"Avis",work:"Partage",conversation:"Conversation",collaboration:"Collaboration"};
 const date=(v:number)=>new Date(v).toLocaleDateString("fr-FR",{timeZone:"UTC"});
-const request=(path:string,key:string,signal:AbortSignal)=>fetch(path,{signal,headers:{Authorization:"Bearer "+key},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"}).then(r=>{if(!r.ok)throw Error();return r;});
+const request=(path:string,key:string,signal:AbortSignal)=>fetch(path,{signal,...privateAuth(key),cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"}).then(r=>{if(!r.ok)throw Error();return r;});
 function ObjectView({work,token}:{work:Work;token:string}){
  const [url,setUrl]=useState(""),[failed,setFailed]=useState(false);
  const ref=useRef<HTMLImageElement>(null);
