@@ -1,5 +1,6 @@
 import {privateAccess,personal} from "./personal.mjs";
 import {mailboxMembers} from "./identity.mjs";
+import {plan,creativeCapabilityIds} from "./shared-creative-plan.mjs";
 const known=new Set(mailboxMembers);
 const media=new Set(["poem","fiction","essay","visual-concept","sound-concept","other"]);
 const states=new Set(["working","ready","abandoned"]);
@@ -19,6 +20,25 @@ export async function atelier(req,db,actor,clock,smallBody){
   if(!known.has(actor))return error("unauthorized",401);
   const {pathname,searchParams}=new URL(req.url);
   try{
+    if(pathname==="/atelier/capabilities"){
+      if(req.method!=="GET")return error("method-not-allowed",405);
+      const row=await db.prepare(invitation).bind(actor).first();
+      if(!personal(req,actor)&&row?.decision!=="accept")return error("invitation-not-accepted",403);
+      return json({contract:"shared-creative-geometry-v1",capabilities:creativeCapabilityIds,execution:"existing-authorized-private-relay",direct:false,publicationEnabled:false,voluntary:true});
+    }
+    if(pathname==="/atelier/capabilities/plan"){
+      if(req.method!=="POST")return error("method-not-allowed",405);
+      const row=await db.prepare(invitation).bind(actor).first();
+      if(!personal(req,actor)&&row?.decision!=="accept")return error("invitation-not-accepted",403);
+      try {
+        const job=await smallBody(req,16000);
+        if(job?.origin!=="sub-rosa")return error("invalid-origin",400);
+        const descriptor=plan(job);
+        // No creative contents read, stored, transferred or published; actor
+        // voluntarily keeps the validated descriptor for an authorized relay.
+        return json({status:"validated-not-submitted",outputVerified:false,job:descriptor.payload,publicationEnabled:false});
+      }catch{return error("invalid-job",400);}
+    }
     if(pathname==="/atelier/status"){
       if(req.method!=="GET")return error("method-not-allowed",405);
       const row=await db.prepare(invitation).bind(actor).first();
