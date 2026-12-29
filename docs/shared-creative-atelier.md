@@ -1,0 +1,2 @@
+# Optional creative capabilities
+Authenticated personal studio or accepted invitation: GET /atelier/capabilities and POST /atelier/capabilities/plan using the shared-creative-geometry-v1 contract. Only metadata and authorization state are read. Nothing is posted to the journal, exported from Sub Rosa, or run automatically. The response is a validated request (not a generated file); an existing authorized private relay is required. No change to identity, invitations or access recovery.
