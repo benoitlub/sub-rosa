@@ -1,3 +1,4 @@
+import {deviceAllowed,manageDevice} from "./owner-device.mjs";
 import {privateAccess,personal} from "./personal.mjs";
 import {studies,history} from "./studies.mjs";
 import {motion} from "./motion.mjs";
@@ -40,9 +41,13 @@ export function createGateway(authenticate=(header,denied,socialOnly,onScheduled
       try { await env.DB.prepare("SELECT COUNT(*) AS ready FROM club_presence").first(); return json({service:"sub-rosa-pilot",ready:true}); }
       catch { return json({service:"sub-rosa-pilot",ready:false},503); }
     }
+    const header=req.headers.get("Authorization");
+    if(pathname==="/owner/device")return manageDevice(req,env.DB,clock(),authorizeCreative);
+    const isOwner=()=>header?authorizeCreative(header,clock()):deviceAllowed(req,env.DB,clock());
+    const canRead=async()=>await authorizeViewer(header,clock())||await isOwner();
     if(pathname==="/viewer/events") {
       if(req.method!=="GET")return json({error:"method-not-allowed"},405);
-      if(!await authorizeViewer(req.headers.get("Authorization"),clock()))return json({error:"unauthorized"},401);
+      if(!await canRead())return json({error:"unauthorized"},401);
       const rows=await env.DB.prepare("SELECT actor,kind,payload FROM club_events ORDER BY seq DESC LIMIT 100").all();
       return json({events:rows.results.reverse().map(row=>({...row,payload:JSON.parse(row.payload)}))});
     }
@@ -50,22 +55,21 @@ export function createGateway(authenticate=(header,denied,socialOnly,onScheduled
     const cataOnce=pathname==="/cata/first-trace";
     const ownerOnce=pathname==="/owner/first-trace";
     const ownerCreative=pathname==="/owner/creations";
-    const header=req.headers.get("Authorization");
     if(pathname==="/owner/history"){
-      if(!await authorizeCreative(header,clock()))return json({error:"unauthorized"},401);
+      if(!await isOwner())return json({error:"unauthorized"},401);
       return history(req,env.DB,clock);
     }
     if(pathname==="/viewer/exhibition"||pathname.startsWith("/viewer/exhibition/")){
-      if(!await authorizeViewer(header,clock()))return json({error:"unauthorized"},401);
+      if(!await canRead())return json({error:"unauthorized"},401);
       return studies(req,env.DB,null,clock,smallBody,true);
     }
     if(pathname==="/owner/access") {
       if(req.method!=="GET")return json({error:"method-not-allowed"},405);
-      if(!await authorizeCreative(header,clock()))return json({error:"unauthorized"},401);
+      if(!await isOwner())return json({error:"unauthorized"},401);
       return new Response(null,{status:204,headers:{"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}});
     }
     if((cataOnce||ownerOnce||ownerCreative) && req.method!=="POST")return json({error:"method-not-allowed"},405);
-    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : ownerCreative ? (await authorizeCreative(header,clock())?"Benoît":null) : await authenticate(header,stage=>{reason=stage;},(pathname.startsWith("/social/")||pathname.startsWith("/atelier/")),()=>{scheduled=true;});
+    const actor=cataOnce ? (await authorizeCata(header,clock())?"Cata R6":null) : ownerOnce ? (await authorizeOwner(header,clock())?"Benoît":null) : ownerCreative ? (await isOwner()?"Benoît":null) : await authenticate(header,stage=>{reason=stage;},(pathname.startsWith("/social/")||pathname.startsWith("/atelier/")),()=>{scheduled=true;});
     if (!actor) {
       const response=json({error:"unauthorized"},401);
       if (reason) response.headers.set("X-Sub-Rosa-Check",reason);

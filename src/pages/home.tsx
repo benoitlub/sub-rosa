@@ -1,3 +1,4 @@
+import {DEVICE,deviceAction} from "@/lib/owner-device";
 import {CreativeRecord,Gallery} from "@/components/creative-record";
 import {compactPrivateImage} from "@/lib/private-image";
 import {headAngles,headBlend,savedFaceTracking,saveFaceTracking} from "@/lib/head-response";
@@ -368,7 +369,7 @@ const emptyShift:Vec3=[0,0,0];
 export default function Home(){
  const [space,setSpace]=useState<Space>(initialSpace),live=useRef<Space>(initialSpace()),writes=useRef(Promise.resolve());
  const [ready,setReady]=useState(false),[local,setLocal]=useState(true),[status,setStatus]=useState("");
- const [viewerKey,setViewerKey]=useState(readViewerKey);
+ const [visitKey,setViewerKey]=useState(readViewerKey);
  const [ownerKey,setOwnerKey]=useState(readOwnerKey);
  const [creativePanel,setRecord]=useState<"gallery"|"history"|null>(null);
  const [ownerOpen,setOwnerOpen]=useState(false),[journalRefresh,setJournalRefresh]=useState(0);
@@ -377,12 +378,35 @@ export default function Home(){
 
  const [codeOpen,setCodeOpen]=useState(false),[code,setCode]=useState(""),[codeError,setCodeError]=useState(""),[checkingCode,setCheckingCode]=useState(false);
  const [ownerReady,setOwnerReady]=useState(false);
+ const [managing,setManaging]=useState(false);
+ const viewerKey=ownerKey||visitKey;
+ useEffect(()=>{
+  if(!privateViewer||ownerKey||visitKey)return;
+  let active=true;
+  void verifyOwnerCode(DEVICE).then(ok=>{if(active&&ok){setOwnerKey(DEVICE);setCodeOpen(false);setCode("");}}).catch(()=>{});
+  return()=>{active=false;};
+ },[ownerKey,visitKey]);
+ async function manageAccess(action:"add"|"revoke"){
+  if(managing)return;
+  if(action==="revoke"&&!window.confirm("Déconnecter tous les appareils mémorisés ? Ton code propriétaire restera valide."))return;
+  setManaging(true);
+  try{
+   await deviceAction(action,ownerKey);
+   if(action==="add"){
+    if(!await verifyOwnerCode(DEVICE))throw Error();
+    forgetViewerKey();setViewerKey("");setOwnerKey(DEVICE);
+    setStatus("Appareil mémorisé pour un an. Tu peux revenir par l’adresse simple du club.");
+   }else setStatus("Tous les appareils mémorisés ont été déconnectés.");
+   setMore(false);
+  }catch{setStatus("Opération non confirmée. Vérifie les cookies et ta connexion.");}
+  finally{setManaging(false);}
+ }
  useEffect(()=>{
   let active=true;setOwnerReady(false);
   if(ownerKey)void verifyOwnerCode(ownerKey).then(valid=>{
    if(!active)return;
-   if(valid)setOwnerReady(true);else{forgetOwnerKey();setOwnerKey("");}
-  }).catch(()=>{if(active)setOwnerKey("");});
+   if(valid)setOwnerReady(true);else{forgetOwnerKey();setOwnerKey("");setRecord(null);setOwnerOpen(false);}
+  }).catch(()=>{if(active)setStatus("Vérification indisponible. Recharge la page pour réessayer.");});
   return()=>{active=false;};
  },[ownerKey]);
  async function activateDeposit(e:FormEvent){
@@ -391,12 +415,19 @@ export default function Home(){
   setCheckingCode(true);setCodeError("");
   try{
    if(!await verifyOwnerCode(key)){setCodeError("Le code de dépôt n’est pas valide ou a expiré.");return;}
-   rememberOwnerKey(key);setOwnerKey(key);setCode("");setCodeOpen(false);setOwnerOpen(true);
+   rememberOwnerKey(key);setOwnerKey(key);setCode("");setCodeOpen(false);setOwnerOpen(false);setStatus("Bienvenue dans le club.");
   }catch{setCodeError("Impossible de vérifier le code. Réessaie dans un instant.");}
   finally{setCheckingCode(false);}
  }
  const [viewerStatus,setViewerStatus]=useState("Connexion au journal privé…");
- const leaveViewer=()=>{
+ const leaveViewer=async()=>{
+  if(managing)return;
+  setManaging(true);
+  try{
+   if(ownerKey)await deviceAction("forget");
+  }catch{setStatus("Déconnexion non confirmée. Rétablis la connexion et réessaie.");return;}
+  finally{setManaging(false);}
+  setRecord(null);
   forgetViewerKey();setViewerKey("");setOwnerKey("");setOwnerOpen(false);setCodeOpen(false);setCode("");setReady(false);setSelection(null);setLibrary(false);setMore(false);setMusicOpen(false);
   live.current=initialSpace();setSpace(live.current);
  };
@@ -457,6 +488,7 @@ export default function Home(){
    }catch(error){
     if(controller.signal.aborted)return;
     if(error instanceof ClosedVisit){
+     setRecord(null);
      forgetViewerKey();setViewerKey("");setOwnerKey("");setOwnerOpen(false);setCodeOpen(false);setCode("");setReady(false);setSelection(null);setLibrary(false);setMusicOpen(false);
      live.current=initialSpace();setSpace(live.current);
     }else{
@@ -546,7 +578,7 @@ export default function Home(){
     <button className="icon quiet-icon" title={contemplate?"Afficher les commandes":"Masquer les commandes"} aria-label="Mode contemplation" aria-pressed={contemplate} disabled={!!aim} onClick={()=>{setMore(false);setLayers(false);setContemplate(!contemplate);}}>{contemplate?<EyeOff size={19}/>:<Eye size={19}/>}</button>
    </div>
   </header>
-  {!contemplate&&space.items.length===0&&space.groups.length===0&&!aim&&!composer&&<div className="invitation"><h1>{privateViewer&&!viewerKey?"Visite privée":"De la place pour l’inattendu."}</h1><p>{privateViewer?(viewerKey?(ready?"Le journal privé est relié. Aucune trace d’EA n’a encore été déposée.":viewerStatus||"Connexion au journal privé…"):"Ouvre ton lien privé pour entrer dans le club."):"Une phrase, un trait, un son. Le paysage commence avec ce que tu y laisses."}</p></div>}
+  {!contemplate&&space.items.length===0&&space.groups.length===0&&!aim&&!composer&&<div className="invitation"><h1>{privateViewer&&!viewerKey?"Visite privée":"De la place pour l’inattendu."}</h1><p>{privateViewer?(viewerKey?(ready?"Le journal privé est relié. Aucune trace d’EA n’a encore été déposée.":viewerStatus||"Connexion au journal privé…"):"Ouvre ton lien privé ou utilise ton code propriétaire."):"Une phrase, un trait, un son. Le paysage commence avec ce que tu y laisses."}</p></div>}
   {aim&&<section className="aim" aria-label={placementNote}>
    <p>{placementNote}. <small>{exact?"Saisis une position absolue.":"Oriente la vue : le losange indique le point de dépôt."}</small></p>
    {!exact?<><label>Profondeur<input type="range" min="1" max="35" step=".1" value={distance} onChange={e=>setDistance(+e.target.value)}/></label>
@@ -561,6 +593,7 @@ export default function Home(){
    <div className="row"><button onClick={()=>{setSlice(0);setAngle(0);}}>Revenir à W = 0</button><button onClick={()=>setLayers(false)}>Fermer</button></div>
   </section>}
   {!contemplate&&<nav ref={dock} className="tools" aria-label="Gestes du club">
+   {privateViewer&&!viewerKey&&<button className="primary" onClick={()=>{setMore(false);setCodeError("");setCodeOpen(true);}}>Entrée propriétaire</button>}
    {!privateViewer&&<button className="primary deposit" disabled={!ready||!!aim} onClick={()=>{setMore(false);enterAim("creation");}}><Plus size={19} aria-hidden="true"/> <span>Déposer</span></button>}
    {privateViewer&&viewerKey&&ownerReady&&ready&&<button className="primary deposit" onClick={()=>{setMore(false);setOwnerOpen(true);}}><Plus size={19} aria-hidden="true"/> <span>Déposer une création</span></button>}
    <button className="icon quiet-icon" disabled={!!aim||(privateViewer&&!ready)} title="Retrouver une création" aria-label="Retrouver une création" onClick={()=>{setMore(false);setLibrary(true);}}><Search size={19}/></button>
@@ -570,7 +603,11 @@ export default function Home(){
     {privateViewer&&viewerKey&&!ownerReady&&<button onClick={()=>{setMore(false);setCodeError("");setCodeOpen(true);}}><Plus size={18} aria-hidden="true"/> Activer le dépôt</button>}
     {privateViewer&&viewerKey&&ready&&<button onClick={()=>{setMore(false);setRecord("gallery");}}>Exposition des études</button>}
     {privateViewer&&viewerKey&&ownerReady&&<button onClick={()=>{setMore(false);setRecord("history");}}>Historique créatif</button>}
-    {privateViewer&&viewerKey&&<button onClick={leaveViewer}><X size={18} aria-hidden="true"/> Fermer la visite privée</button>}
+    {privateViewer&&ownerReady&&ownerKey!==DEVICE&&<>
+     <button disabled={managing} onClick={()=>manageAccess("add")}>Mémoriser cet appareil · 1 an</button>
+     <button disabled={managing} onClick={()=>manageAccess("revoke")}>Déconnecter les appareils mémorisés</button>
+    </>}
+    {privateViewer&&viewerKey&&<button disabled={managing} onClick={leaveViewer}><X size={18} aria-hidden="true"/> {ownerKey===DEVICE?"Oublier cet appareil":"Fermer la visite privée"}</button>}
     {ready&&<button aria-pressed={resonance} onClick={()=>{setResonance(v=>!v);setMore(false);}}><Aperture size={18} aria-hidden="true"/> {resonance?"Arrêter la résonance":"Résonance Photism"}</button>}
     {ready&&<button onClick={()=>{setMore(false);setMusicOpen(!musicOpen);}}> <Music2 size={18} aria-hidden="true"/> Musique du volume</button>}
     <button aria-pressed={layers} onClick={()=>{setMore(false);setLayers(!layers);}}><Orbit size={18} aria-hidden="true"/> Voisinages 4D</button>
@@ -584,12 +621,12 @@ export default function Home(){
   {resonance&&<button className="icon quiet-icon" style={{position:"fixed",top:"max(70px, env(safe-area-inset-top))",right:"12px",zIndex:12}} aria-label="Arrêter la résonance" title="Retour au calme" onClick={()=>setResonance(false)}>↺</button>}
   <MatterAudio open={musicOpen&&!contemplate} active={ready} onClose={()=>setMusicOpen(false)} bass={bass} bands={bands}/>
   <p className="toast" role="status">{status||(privateViewer?(space.items.length>0?viewerStatus:""):(!ready?"Ouverture de la mémoire locale…":""))}</p>
-  {codeOpen&&viewerKey&&<Modal title="Activer le dépôt privé" onClose={()=>{if(!checkingCode){setCodeOpen(false);setCode("");setCodeError("");}}}>
+  {codeOpen&&privateViewer&&<Modal title="Entrée propriétaire" onClose={()=>{if(!checkingCode){setCodeOpen(false);setCode("");setCodeError("");}}}>
    <form className="composer" onSubmit={activateDeposit}>
-    <p>Colle ton lien de dépôt complet ou le code reçu avec celui-ci. Un lien de visite ne donne pas le droit de déposer.</p>
+    <p>Colle ton lien de dépôt complet ou ton code propriétaire. Un lien de visite seul ne suffit pas. Sur un appareil personnel, tu pourras ensuite le mémoriser dans le menu …</p>
     <label>Lien ou code privé<input value={code} type="password" onChange={e=>setCode(e.target.value)} autoComplete="off" disabled={checkingCode} required /></label>
     {codeError&&<p role="alert">{codeError}</p>}
-    <button className="primary" type="submit" disabled={checkingCode||!code.trim()}>{checkingCode?"Vérification…":"Activer le dépôt"}</button>
+    <button className="primary" type="submit" disabled={checkingCode||!code.trim()}>{checkingCode?"Vérification…":"Entrer"}</button>
    </form>
   </Modal>}
   {privateViewer&&viewerKey&&ready&&creativePanel==="gallery"&&<Modal title="Exposition des études" onClose={()=>setRecord(null)}><Gallery token={viewerKey}/></Modal>}

@@ -176,7 +176,7 @@ test("both clients share the same private journal without forged authors",async(
     const upload={kind:"CREATE",payload:{...drawing,clientId:crypto.randomUUID()}};
     for (const header of [null,visitorHeader,onceHeader,ownerHeader,ca,ga])
       assert.equal((await request(creativeRoute,header,"POST",upload)).status,401);
-    assert.equal((await request("/viewer/events",creativeHeader)).status,401);
+    assert.equal((await request("/viewer/events",creativeHeader)).status,200);
     assert.equal((await request("/events",creativeHeader,"POST",quote)).status,401);
     assert.equal((await request(creativeRoute,creativeHeader,"POST",{...upload,payload:{...upload.payload,data:"data:image/png;base64,AAAA"}})).status,400);
     const photo=await request(creativeRoute,creativeHeader,"POST",upload);assert.equal(photo.status,201);
@@ -212,4 +212,48 @@ test("scheduled identity limited to social routes and two agents",async()=>{
  assert.equal(await identity(await token({...g,event_name:"schedule"}),key,now,()=>{},true),null);
  const a=claims("benoitlub/blacklace-echo","1250010833");
  assert.equal(await identity(await token({...a,event_name:"schedule"}),key,now,()=>{},true),"Aloisia");
+});
+
+test("owner entry after 2037, isolated device, expiry and remote logout",async()=>{
+ const {ownerCreativePolicy,viewerPolicy}=await import("./viewer-policy.mjs");
+ const sql=new DatabaseSync(":memory:");
+ try{
+  for(const p of ["./schema.sql","../migrations/0010_owner_devices.sql"])sql.exec(readFileSync(new URL(p,import.meta.url),"utf8"));
+  const db={prepare(q){const stmt=sql.prepare(q);const wrapped=args=>({first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)}),run:async()=>stmt.run(...args)});return {bind:(...args)=>wrapped(args),...wrapped([])};}};
+  let t=Date.parse("2037-01-01T00:00:00Z");
+  const key="K".repeat(43),root="Bearer "+key,digest=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key))).toString("hex");
+  const policy={...ownerCreativePolicy,digest};
+  assert.ok(await mayView(root,t,policy));
+  assert.equal(await mayView(root,t,{...viewerPolicy,digest}),false);
+  assert.equal(await mayView(root,t,{digest}),false);
+  const gw=createGateway(async()=>null,()=>t,undefined,undefined,undefined,undefined,(h,time)=>mayView(h,time,policy));
+  const site="https://test.invalid";
+  const call=(path,method="GET",k="",cookie="",origin=site,device=true)=>gw.fetch(new Request(site+path,{method,headers:{Origin:origin,...(device?{"X-Sub-Rosa-Device":"1"}:{}),...(k?{Authorization:k}:{}),Cookie:cookie}}),{DB:db});
+  const device="/owner/device",access="/owner/access",journal="/viewer/events";
+  assert.equal((await call(journal,"GET",root)).status,200);
+  assert.equal((await call(device,"POST","Bearer "+"x".repeat(43))).status,401);
+  assert.equal((await call(device,"POST",root,"","https://other.invalid")).status,403);
+  const add=async()=>{
+   const r=await call(device,"POST",root);
+   assert.equal(r.status,204);
+   const ck=r.headers.get("set-cookie");
+   assert.match(ck,/HttpOnly; Secure; SameSite=Strict/);
+   assert.ok(!ck.includes(key));
+   return ck.split(";")[0];
+  };
+  const cookie=await add();
+  assert.equal((await call(access,"GET","",cookie)).status,204);
+  assert.equal((await call(access,"GET","",cookie,site,false)).status,401);
+  assert.equal((await call(journal,"GET","",cookie)).status,200);
+  assert.equal((await call("/atelier/status","GET","",cookie)).status,401);
+  assert.equal((await call(device,"POST","",cookie)).status,401);
+  assert.equal((await call(device,"DELETE","",cookie)).status,204);
+  assert.equal((await call(access,"GET","",cookie)).status,401);
+  const second=await add(),third=await add();
+  assert.equal((await call(device+"?revoke=all","POST",root)).status,204);
+  for(const c of [second,third])assert.equal((await call(access,"GET","",c)).status,401);
+  const last=await add();t+=366*86400000;
+  assert.equal((await call(journal,"GET","",last)).status,401);
+  assert.equal((await call(access,"GET",root)).status,204);
+ }finally{sql.close();}
 });
