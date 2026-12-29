@@ -1,4 +1,4 @@
-import {viewerPolicy} from "./viewer-policy.mjs";
+import {viewerPolicy,ownerReadPolicy} from "./viewer-policy.mjs";
 
 export async function mayView(header, now=Date.now(), policy=viewerPolicy) {
   // Permit no JWT/member impersonation through this separate, read-only path.
@@ -8,4 +8,10 @@ export async function mayView(header, now=Date.now(), policy=viewerPolicy) {
   let difference=0;
   for(let i=0;i<32;i++) difference|=bytes[i]^parseInt(policy.digest.slice(2*i,2*i+2),16);
   return difference===0;
+}
+
+// Only the two authorized reading capabilities are accepted here. No write scope.
+export async function mayRead(header, now=Date.now(), policies=[viewerPolicy,ownerReadPolicy]) {
+  for (const policy of policies) if (await mayView(header,now,policy)) return true;
+  return false;
 }

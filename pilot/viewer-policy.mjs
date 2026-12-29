@@ -8,3 +8,6 @@ export const ownerOncePolicy = Object.freeze({digest:"3012651a643ff6720cae889ac1
 
 // Separate, revocable grant for repeated creative deposits by the owner.
 export const ownerCreativePolicy = Object.freeze({digest:"940bb97870774280fb235ff4b46c044f53de11a6e70f76d6a1c772eda0be58ce",permanent:true});
+
+// Personal read-only invitation. Revoke independently by clearing/replacing its digest and redeploying.
+export const ownerReadPolicy = Object.freeze({digest:"72bfe868867187f19dc2c973ec3f507c3a5e228d9d191433bcc59b08ffcbddac",permanent:true});

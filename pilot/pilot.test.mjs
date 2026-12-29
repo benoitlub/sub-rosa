@@ -257,3 +257,29 @@ test("owner entry after 2037, isolated device, expiry and remote logout",async()
   assert.equal((await call(access,"GET",root)).status,204);
  }finally{sql.close();}
 });
+
+
+test("permanent personal read grant is separate, revocable and cannot publish",async()=>{
+ const {ownerReadPolicy,viewerPolicy,ownerCreativePolicy}=await import("./viewer-policy.mjs");
+ const {mayRead}=await import("./viewer.mjs");
+ const time=Date.parse("2037-01-01T00:00:00Z");
+ const key="R".repeat(43),header="Bearer "+key;
+ const digest=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key))).toString("hex");
+ const permanent={...ownerReadPolicy,digest};
+ assert.equal(ownerReadPolicy.permanent,true);
+ assert.notEqual(ownerReadPolicy.digest,viewerPolicy.digest);
+ assert.notEqual(ownerReadPolicy.digest,ownerCreativePolicy.digest);
+ assert.equal(await mayRead(header,time,[viewerPolicy,permanent]),true);
+ assert.equal(await mayRead(header,time,[viewerPolicy,{...permanent,digest:""}]),false);
+ assert.equal(await mayRead(null,time,[viewerPolicy,permanent]),false);
+ assert.equal(await mayView(header,time,ownerCreativePolicy),false);
+ const gateway=createGateway(async()=>null,()=>time,(h,n)=>mayRead(h,n,[viewerPolicy,permanent]));
+ const env={DB:{prepare(q){assert.match(q,/SELECT actor,kind,payload FROM club_events/);return {all:async()=>({results:[]})};}}};
+ const call=(path,method="GET")=>gateway.fetch(new Request("https://test.invalid"+path,{method,headers:{Authorization:header}}),env);
+ assert.equal((await call("/viewer/events")).status,200);
+ assert.equal((await call("/viewer/events","POST")).status,405);
+ assert.equal((await call("/owner/creations","POST")).status,401);
+ assert.equal((await call("/owner/access")).status,401);
+ assert.equal((await call("/events","POST")).status,401);
+ assert.equal((await call("/atelier/status")).status,401);
+});

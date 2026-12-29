@@ -9,7 +9,7 @@ import {mailbox} from "./mailbox.mjs";
 import {generateProcedural} from "./procedural-refuge.mjs";
 import {refugeRepository} from "../src/lib/refuge-persistence.ts";
 import {identity} from "./identity.mjs";
-import {mayView} from "./viewer.mjs";
+import {mayView,mayRead} from "./viewer.mjs";
 import {cataOncePolicy,ownerOncePolicy,ownerCreativePolicy} from "./viewer-policy.mjs";
 
 const json=(value,status=200)=>Response.json(value,{status,headers:{
@@ -34,7 +34,7 @@ async function smallBody(request, maximum=350000) {
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,length)));
 }
 
-export function createGateway(authenticate=(header,denied,socialOnly,onScheduled)=>identity(header,undefined,undefined,denied,socialOnly,onScheduled), clock=Date.now, authorizeViewer=mayView, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy), creatorTransport=fetch, authorizeOwner=(header,now)=>mayView(header,now,ownerOncePolicy), authorizeCreative=(header,now)=>mayView(header,now,ownerCreativePolicy)) {
+export function createGateway(authenticate=(header,denied,socialOnly,onScheduled)=>identity(header,undefined,undefined,denied,socialOnly,onScheduled), clock=Date.now, authorizeViewer=mayRead, authorizeCata=(header,now)=>mayView(header,now,cataOncePolicy), creatorTransport=fetch, authorizeOwner=(header,now)=>mayView(header,now,ownerOncePolicy), authorizeCreative=(header,now)=>mayView(header,now,ownerCreativePolicy)) {
   return {async fetch(req,env) {
     const {pathname,searchParams}=new URL(req.url);
     if (req.method==="GET"&&pathname==="/health") {
