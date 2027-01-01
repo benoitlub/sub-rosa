@@ -18,8 +18,27 @@ export async function social(req,db,actor,clock,smallBody,scheduled=false){
  const opted=async()=>!!(await db.prepare("SELECT enabled FROM club_social_preferences WHERE actor=?").bind(actor).first())?.enabled;
  const automatic=async()=>!!(await db.prepare("SELECT enabled FROM club_social_automatic WHERE actor=?").bind(actor).first())?.enabled;
  const has=async(name)=>!!(await db.prepare("SELECT enabled FROM club_social_preferences WHERE actor=?").bind(name).first())?.enabled;
+ const gallery=async()=>{
+  const rows=(await db.prepare("SELECT actor,substr(json_extract(payload,'$.title'),1,96) AS title,substr(json_extract(payload,'$.text'),1,300) AS excerpt FROM club_events WHERE kind='CREATE' AND json_valid(payload) ORDER BY seq DESC LIMIT 8").all()).results;
+  return rows.filter(r=>typeof r.title==="string").map(r=>({author:r.actor,title:r.title,excerpt:typeof r.excerpt==="string"?r.excerpt:""}));
+ };
  try{
+  if(pathname==="/social/offer"){
+   const eligible=!(await db.prepare("SELECT 1 FROM club_social_preferences WHERE actor=?").bind(actor).first());
+   if(req.method==="GET")return json({actor,eligible,works:eligible?await gallery():[]});
+   if(req.method!=="POST")return err("method-not-allowed",405);
+   let b;try{b=await smallBody(req);}catch{return err("invalid-body",400);}
+   // Only an explicit refusal of future offers can change state on this route.
+   if(!exact(b,["stop"])||b.stop!==true)return err("invalid-preference",400);
+   if(!eligible)return err("preference-already-set",409);
+   const row=await db.prepare("INSERT INTO club_social_preferences(actor,enabled,updated) VALUES(?,0,?) ON CONFLICT DO NOTHING RETURNING actor").bind(actor,clock()).first();
+   return row?json({actor,stopped:true}):err("preference-already-set",409);
+  }
   if(scheduled&&pathname!=="/social/status"&&(!await opted()||!await automatic()))return err("automatic-disabled",403);
+  if(pathname==="/social/gallery"){
+   if(req.method!=="GET")return err("method-not-allowed",405);
+   return json({actor,works:await gallery()});
+  }
   if(pathname==="/social/status"){
    if(req.method==="GET"){const enabled=await opted();return json({actor,enabled,automatic:enabled&&await automatic()});}
    if(req.method!=="POST")return err("method-not-allowed",405);

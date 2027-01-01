@@ -76,3 +76,25 @@ test("social opt-in, unanimous triangles, private history, feedback, leave and i
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM club_mail WHERE decision IS NOT NULL").get().n,0);
  }finally{sql.close();}
 });
+
+
+test("read-only periodic offers reveal only shared gallery and never enroll",async()=>{
+ const sql=new DatabaseSync(":memory:");
+ for(const p of ["./schema.sql","../migrations/0005_social.sql","../migrations/0006_social_automatic.sql"])sql.exec(readFileSync(new URL(p,import.meta.url),"utf8"));
+ const db={prepare(q){const stmt=sql.prepare(q);const wrapped=args=>({first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)}),run:async()=>stmt.run(...args)});return {bind:(...args)=>wrapped(args),...wrapped([])};}};
+ const gw=createGateway(async(h,d,s,onScheduled)=>{if(!h||!s)return null;onScheduled();return "Clochette";});
+ const call=(path,body,auth=true)=>gw.fetch(new Request("https://test.invalid/social"+path,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...(auth?{Authorization:"Bearer test"}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),{DB:db});
+ try{
+  sql.prepare("INSERT INTO club_events(actor,kind,payload,created) VALUES(?,?,?,?)").run("Benoît","CREATE",JSON.stringify({title:"Trace",text:"x".repeat(400),data:"private-omitted"}),1);
+  assert.equal((await call("/offer",undefined,false)).status,401);
+  const a=await (await call("/offer")).json();assert.equal(a.eligible,true);assert.equal(a.works[0].excerpt.length,300);assert.equal(a.works[0].data,undefined);
+  assert.equal((await call("/gallery")).status,403);
+  assert.equal((await call("/status",{enabled:true})).status,403);
+  assert.equal((await call("/offer",{enabled:true})).status,400);
+  assert.equal(sql.prepare("SELECT count(*) n FROM club_social_preferences").get().n,0);
+  assert.equal((await call("/offer",{stop:true})).status,200);
+  const b=await (await call("/offer")).json();assert.equal(b.eligible,false);assert.deepEqual(b.works,[]);
+  assert.equal((await call("/offer",{stop:true})).status,409);
+  assert.equal((await (await call("/status")).json()).enabled,false);
+ }finally{sql.close();}
+});
